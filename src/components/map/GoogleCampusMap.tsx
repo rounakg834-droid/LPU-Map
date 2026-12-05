@@ -17,6 +17,7 @@ import { LiveLocationShare } from '../../types/locationSharing';
 import { RoadClosure } from '../../types/roadClosure';
 import { googleMapsService } from '../../services/googleMapsService';
 import { LPU_CAMPUS_BOUNDS, LPU_CAMPUS_CENTER } from '../../data/campusBounds';
+import { CUSTOM_CAMPUS_BUILDINGS } from '../../data/customCampusBuildings';
 import { campusRouteGraph } from '../../data/campusRouteGraph';
 
 interface GoogleCampusMapProps {
@@ -272,6 +273,7 @@ export const GoogleCampusMap: React.FC<GoogleCampusMapProps> = ({
       'unipolis',
       'unihospital',
       'block-30-admin',
+      ...CUSTOM_CAMPUS_BUILDINGS.map((b) => b.id),
     ]);
 
     // Filter primary building & selected markers (never bare dots)

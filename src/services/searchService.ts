@@ -159,6 +159,16 @@ export class SearchService {
       apartments: ['building-41', 'boys apartment', '41'],
       b41: ['building-41', 'boys apartment', '41'],
       '41': ['building-41', 'boys apartment', 'block 41'],
+      '55': ['block 55', 'block-55'],
+      b55: ['block 55', 'block-55'],
+      '55a': ['block 55a', 'block-55a'],
+      b55a: ['block 55a', 'block-55a'],
+      '56': ['block 56', 'block-56'],
+      b56: ['block 56', 'block-56'],
+      '56a': ['block 56a', 'block-56a'],
+      b56a: ['block 56a', 'block-56a'],
+      '57': ['block 57', 'block-57'],
+      b57: ['block 57', 'block-57'],
     };
 
     // Expand search tokens with aliases
@@ -217,6 +227,9 @@ export class SearchService {
         // Verified coordinate bonus to prioritize directly navigable items
         if (loc.isVerified && loc.coordinates) {
           score += 5;
+        }
+        if (loc.verificationStatus === 'user_confirmed_candidate') {
+          score += 10;
         }
 
         return { location: loc, score };

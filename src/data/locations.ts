@@ -1,4 +1,5 @@
 import { CampusLocation, CategoryMetadata } from '../types/location';
+import { CUSTOM_CAMPUS_BUILDINGS } from './customCampusBuildings';
 
 export const CATEGORIES: CategoryMetadata[] = [
   { id: 'academic', label: 'Academic', iconName: 'GraduationCap', color: '#2563eb', bgColor: '#eff6ff' },
@@ -963,5 +964,7 @@ export const CAMPUS_LOCATIONS: CampusLocation[] = [
     source: 'OpenStreetMap administrative building node & official records',
     tags: ['block 30', 'admission', 'admin', 'fees', 'scholarship', 'student welfare', 'dsw', 'registrar'],
     gateAccess: 'Quick walk from Main Gate 1 entrance.'
-  }
+  },
+
+  ...CUSTOM_CAMPUS_BUILDINGS,
 ];

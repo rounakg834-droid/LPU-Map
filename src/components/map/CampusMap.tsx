@@ -17,6 +17,7 @@ import {
   Crosshair,
 } from 'lucide-react';
 import { LPU_CAMPUS_CENTER, LPU_CAMPUS_BOUNDS } from '../../data/campusBounds';
+import { CUSTOM_CAMPUS_BUILDINGS } from '../../data/customCampusBuildings';
 import { campusRouteGraph } from '../../data/campusRouteGraph';
 import { CampusLocation, LocationCategory } from '../../types/location';
 import { GeoPosition, RoutePlan } from '../../types/navigation';
@@ -558,6 +559,14 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     const unimall = locations.find((l) => l.id === 'unimall');
     if (unimall && unimall.coordinates) candidatesToDisplay.push(unimall);
 
+    // Add organized custom campus buildings (e.g. Block 55, 55A, 56, 56A, 57) using their exact coordinates
+    CUSTOM_CAMPUS_BUILDINGS.forEach((customBld) => {
+      const bld = locations.find((l) => l.id === customBld.id) || customBld;
+      if (bld.coordinates && !candidatesToDisplay.some((c) => c.id === bld.id)) {
+        candidatesToDisplay.push(bld);
+      }
+    });
+
     if (
       selectedLocation &&
       selectedLocation.coordinates &&
@@ -601,6 +610,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         bgColor = '#d97706';
         label = 'UniMall';
         iconSvg = `<svg class="w-3.5 h-3.5 text-white flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/></svg>`;
+      } else if (loc.blockNumber) {
+        bgColor = '#2563eb';
+        label = loc.shortName || `Block ${loc.blockNumber}`;
+        iconSvg = `<svg class="w-3 h-3 text-white flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M15 9h.01M9 13h.01M15 13h.01M9 17h6"/></svg>`;
       }
 
       el.innerHTML = `
