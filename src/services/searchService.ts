@@ -169,6 +169,8 @@ export class SearchService {
       b56a: ['block 56a', 'block-56a'],
       '57': ['block 57', 'block-57'],
       b57: ['block 57', 'block-57'],
+      bh5: ['bh5'],
+      bh6: ['bh6'],
     };
 
     // Expand search tokens with aliases

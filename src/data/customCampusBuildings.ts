@@ -1,4 +1,4 @@
-import { CampusLocation } from '../types/location';
+import { CampusLocation, LocationCategory } from '../types/location';
 
 export interface CampusBuildingSeed {
   id: string;
@@ -6,19 +6,22 @@ export interface CampusBuildingSeed {
   lat: number;
   lng: number;
   name?: string;
+  shortName?: string;
+  category?: LocationCategory;
   description?: string;
   extraTags?: string[];
 }
 
 function createCampusBuildingLocation(seed: CampusBuildingSeed): CampusLocation {
-  const shortName = `Block ${seed.blockNumber}`;
+  const shortName = seed.shortName || `Block ${seed.blockNumber}`;
   const lowerBlock = seed.blockNumber.toLowerCase();
+  const category = seed.category || 'academic';
 
   return {
     id: seed.id,
     name: seed.name || shortName,
     shortName,
-    category: 'academic',
+    category,
     blockNumber: seed.blockNumber,
     coordinates: { lat: seed.lat, lng: seed.lng },
     verificationStatus: 'user_confirmed_candidate',
@@ -27,9 +30,10 @@ function createCampusBuildingLocation(seed: CampusBuildingSeed): CampusLocation 
     description:
       seed.description ||
       `${shortName} campus building anchored at exact user-supplied geographic coordinates.`,
-    features: [`Building ${seed.blockNumber}`, 'Verified Geographic Coordinates'],
+    features: [shortName, 'Verified Geographic Coordinates'],
     source: 'User-supplied LPU building coordinates',
     tags: [
+      shortName.toLowerCase(),
       `block ${lowerBlock}`,
       lowerBlock,
       `b${lowerBlock}`,
@@ -73,6 +77,26 @@ export const CUSTOM_CAMPUS_BUILDING_SEEDS: CampusBuildingSeed[] = [
     blockNumber: '57',
     lat: 31.2462478617597,
     lng: 75.70363220051613,
+  },
+  {
+    id: 'bh5',
+    blockNumber: 'BH5',
+    shortName: 'BH5',
+    name: 'BH5',
+    category: 'hostel_boys',
+    lat: 31.24842259338404,
+    lng: 75.70407294229094,
+    extraTags: ['bh5', 'bh-5', 'bh 5', 'boys hostel 5', 'hostel'],
+  },
+  {
+    id: 'bh6',
+    blockNumber: 'BH6',
+    shortName: 'BH6',
+    name: 'BH6',
+    category: 'hostel_boys',
+    lat: 31.247849239230213,
+    lng: 75.70396859359357,
+    extraTags: ['bh6', 'bh-6', 'bh 6', 'boys hostel 6', 'hostel'],
   },
 ];
 

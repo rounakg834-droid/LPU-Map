@@ -611,9 +611,12 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         label = 'UniMall';
         iconSvg = `<svg class="w-3.5 h-3.5 text-white flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/></svg>`;
       } else if (loc.blockNumber) {
-        bgColor = '#2563eb';
+        const isBoysHostel = loc.category === 'hostel_boys';
+        bgColor = isBoysHostel ? '#0284c7' : '#2563eb';
         label = loc.shortName || `Block ${loc.blockNumber}`;
-        iconSvg = `<svg class="w-3 h-3 text-white flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M15 9h.01M9 13h.01M15 13h.01M9 17h6"/></svg>`;
+        iconSvg = isBoysHostel
+          ? `<svg class="w-3 h-3 text-white flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`
+          : `<svg class="w-3 h-3 text-white flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M15 9h.01M9 13h.01M15 13h.01M9 17h6"/></svg>`;
       }
 
       el.innerHTML = `
