@@ -134,6 +134,18 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   const [showAdminDebugLayer, setShowAdminDebugLayer] = useState<boolean>(false);
   const selectedFeatureIdRef = useRef<string | null>(null);
 
+  // Keep latest event callbacks in refs so marker lifecycles do not tear down on parent re-renders
+  const onSelectLocationRef = useRef(onSelectLocation);
+  onSelectLocationRef.current = onSelectLocation;
+  const onSelectEventRef = useRef(onSelectEvent);
+  onSelectEventRef.current = onSelectEvent;
+  const onSelectFriendRef = useRef(onSelectFriend);
+  onSelectFriendRef.current = onSelectFriend;
+  const onSelectClosureRef = useRef(onSelectClosure);
+  onSelectClosureRef.current = onSelectClosure;
+  const onUserInteractedRef = useRef(onUserInteracted);
+  onUserInteractedRef.current = onUserInteracted;
+
   useEffect(() => {
     const unsub = authService.subscribe(() => {
       setIsAdmin(authService.isAdmin());
@@ -174,7 +186,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
     // Track user drag/pan to break GPS follow mode
     const handleDragStart = () => {
-      onUserInteracted();
+      onUserInteractedRef.current();
     };
     map.on('dragstart', handleDragStart);
     map.on('touchmove', handleDragStart);
@@ -555,7 +567,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     if ((showBlock26 || showBlock27) && (block26?.coordinates || block27?.coordinates)) {
       const anchor = (block26?.coordinates || block27?.coordinates)!;
       const clusterEl = document.createElement('div');
-      clusterEl.className = 'flex flex-col items-center pointer-events-auto select-none';
+      clusterEl.className = 'pointer-events-auto select-none';
+
+      const clusterInner = document.createElement('div');
+      clusterInner.className = 'flex flex-col items-center';
 
       const pillRow = document.createElement('div');
       pillRow.className = 'flex items-center gap-1 bg-white/95 p-0.5 rounded-full shadow-[0_4px_14px_rgba(0,0,0,0.3)] border border-slate-200';
@@ -571,7 +586,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         btn26.textContent = 'Block 26';
         btn26.addEventListener('click', (e) => {
           e.stopPropagation();
-          onSelectLocation(block26);
+          onSelectLocationRef.current(block26);
         });
         pillRow.appendChild(btn26);
       }
@@ -587,7 +602,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         btn27.textContent = 'Block 27';
         btn27.addEventListener('click', (e) => {
           e.stopPropagation();
-          onSelectLocation(block27);
+          onSelectLocationRef.current(block27);
         });
         pillRow.appendChild(btn27);
       }
@@ -595,8 +610,9 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       const stem = document.createElement('div');
       stem.className = 'w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] border-t-white -mt-[0.5px]';
 
-      clusterEl.appendChild(pillRow);
-      clusterEl.appendChild(stem);
+      clusterInner.appendChild(pillRow);
+      clusterInner.appendChild(stem);
+      clusterEl.appendChild(clusterInner);
 
       const clusterMarker = new maplibregl.Marker({
         element: clusterEl,
@@ -628,7 +644,8 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
       const isSelected = selectedLocation?.id === loc.id;
       const el = document.createElement('div');
-      el.className = 'group pointer-events-auto cursor-pointer transition-transform hover:scale-105';
+      // Keep root MapLibre marker element free of transform/transition/relative so geographic translate() is never overridden
+      el.className = 'group pointer-events-auto cursor-pointer select-none';
 
       let bgColor = '#2563eb';
       let label = loc.shortName || loc.name;
@@ -653,10 +670,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       }
 
       el.innerHTML = `
-        <div class="relative flex flex-col items-center">
+        <div class="relative flex flex-col items-center transition-transform duration-150 origin-bottom group-hover:scale-105">
           ${isSelected ? `<div class="absolute -inset-2 rounded-full animate-ping opacity-40" style="background-color: ${bgColor};"></div>` : ''}
           <div style="background-color: ${bgColor};" 
-               class="px-2.5 py-1 rounded-full shadow-[0_4px_14px_rgba(0,0,0,0.35)] border-[1.5px] border-white flex items-center gap-1.5 text-white font-bold transition-all ${
+               class="px-2.5 py-1 rounded-full shadow-[0_4px_14px_rgba(0,0,0,0.35)] border-[1.5px] border-white flex items-center gap-1.5 text-white font-bold transition-shadow ${
                  isSelected ? 'scale-110 ring-4 ring-blue-400/50' : ''
                }">
             ${iconSvg}
@@ -668,7 +685,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
       el.addEventListener('click', (e) => {
         e.stopPropagation();
-        onSelectLocation(loc);
+        onSelectLocationRef.current(loc);
       });
 
       const marker = new maplibregl.Marker({
@@ -680,7 +697,12 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
       candidateMarkersRef.current.push(marker);
     });
-  }, [locations, selectedLocation, selectedCategory, onSelectLocation]);
+
+    return () => {
+      candidateMarkersRef.current.forEach((m) => m.remove());
+      candidateMarkersRef.current = [];
+    };
+  }, [locations, selectedLocation, selectedCategory]);
 
   // 3. User GPS Location Marker (Normal dot when idle; Google Maps directional arrow during active navigation)
   useEffect(() => {
@@ -986,13 +1008,15 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
         // Road Access Point Pin
         const accessEl = document.createElement('div');
-        accessEl.className = 'relative flex flex-col items-center pointer-events-none';
+        accessEl.className = 'pointer-events-none select-none';
         accessEl.innerHTML = `
-          <div class="px-2 py-0.5 rounded-full bg-amber-600 text-white font-bold text-[9px] shadow-md border border-white flex items-center gap-1">
-            <svg class="w-2.5 h-2.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/></svg>
-            <span>Road Access Point</span>
+          <div class="relative flex flex-col items-center">
+            <div class="px-2 py-0.5 rounded-full bg-amber-600 text-white font-bold text-[9px] shadow-md border border-white flex items-center gap-1">
+              <svg class="w-2.5 h-2.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/></svg>
+              <span>Road Access Point</span>
+            </div>
+            <div class="w-0.5 h-2 bg-amber-600"></div>
           </div>
-          <div class="w-0.5 h-2 bg-amber-600"></div>
         `;
         roadAccessMarkerRef.current = new maplibregl.Marker({
           element: accessEl,
@@ -1011,12 +1035,14 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       const startCoords = activeRoute.origin || activeRoute.pathCoordinates[0];
       if (!isNavigating && startCoords) {
         const startEl = document.createElement('div');
-        startEl.className = 'relative flex flex-col items-center pointer-events-none';
+        startEl.className = 'pointer-events-none select-none';
         startEl.innerHTML = `
-          <div class="px-2 py-0.5 rounded-full bg-slate-900 text-white font-bold text-[10px] shadow-md border border-white whitespace-nowrap">
-            Start
+          <div class="relative flex flex-col items-center">
+            <div class="px-2 py-0.5 rounded-full bg-slate-900 text-white font-bold text-[10px] shadow-md border border-white whitespace-nowrap">
+              Start
+            </div>
+            <div class="w-0.5 h-2 bg-slate-900"></div>
           </div>
-          <div class="w-0.5 h-2 bg-slate-900"></div>
         `;
         originMarkerRef.current = new maplibregl.Marker({
           element: startEl,
@@ -1029,16 +1055,18 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       // Destination Pin
       if (destCoords) {
         const destEl = document.createElement('div');
-        destEl.className = 'relative flex flex-col items-center pointer-events-none';
+        destEl.className = 'pointer-events-none select-none';
         const pinColor = isEntrancePending ? '#d97706' : '#059669';
         const pinLabel = isEntrancePending
           ? `${activeRoute.destination.shortName || 'Target'} (POI)`
           : (activeRoute.destination.shortName || 'Target');
         destEl.innerHTML = `
-          <div style="background-color: ${pinColor};" class="px-2 py-0.5 rounded-full text-white font-bold text-[10px] shadow-md border border-white">
-            ${pinLabel}
+          <div class="relative flex flex-col items-center">
+            <div style="background-color: ${pinColor};" class="px-2 py-0.5 rounded-full text-white font-bold text-[10px] shadow-md border border-white">
+              ${pinLabel}
+            </div>
+            <div style="background-color: ${pinColor};" class="w-0.5 h-2"></div>
           </div>
-          <div style="background-color: ${pinColor};" class="w-0.5 h-2"></div>
         `;
         destinationMarkerRef.current = new maplibregl.Marker({
           element: destEl,
@@ -1075,9 +1103,9 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       if (!ev.coordinates) return;
       const isSelected = selectedEvent?.id === ev.id;
       const el = document.createElement('div');
-      el.className = 'group pointer-events-auto cursor-pointer transition-transform hover:scale-110';
+      el.className = 'group pointer-events-auto cursor-pointer select-none';
       el.innerHTML = `
-        <div class="px-2 py-0.5 rounded-full bg-purple-600 text-white text-[10px] font-bold shadow-md border border-white flex items-center gap-1 ${
+        <div class="transition-transform duration-150 group-hover:scale-110 px-2 py-0.5 rounded-full bg-purple-600 text-white text-[10px] font-bold shadow-md border border-white flex items-center gap-1 ${
           isSelected ? 'ring-2 ring-purple-300 scale-105' : ''
         }">
           <span>🎪</span>
@@ -1087,7 +1115,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
       el.addEventListener('click', (e) => {
         e.stopPropagation();
-        onSelectEvent?.(ev);
+        onSelectEventRef.current?.(ev);
       });
 
       const marker = new maplibregl.Marker({
@@ -1099,7 +1127,12 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
       eventMarkersRef.current.push(marker);
     });
-  }, [events, selectedEvent, showEvents, onSelectEvent]);
+
+    return () => {
+      eventMarkersRef.current.forEach((m) => m.remove());
+      eventMarkersRef.current = [];
+    };
+  }, [events, selectedEvent, showEvents]);
 
   // 6. Live Friend Marker
   useEffect(() => {
@@ -1114,9 +1147,9 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     if (!friendShare || !friendShare.coords) return;
 
     const el = document.createElement('div');
-    el.className = 'group pointer-events-auto cursor-pointer transition-transform hover:scale-110';
+    el.className = 'group pointer-events-auto cursor-pointer select-none';
     el.innerHTML = `
-      <div class="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold shadow-md border border-white flex items-center gap-1">
+      <div class="transition-transform duration-150 group-hover:scale-110 px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold shadow-md border border-white flex items-center gap-1">
         <span>👤</span>
         <span>${friendShare.creatorDisplayName}</span>
       </div>
@@ -1124,7 +1157,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
     el.addEventListener('click', (e) => {
       e.stopPropagation();
-      onSelectFriend?.();
+      onSelectFriendRef.current?.();
     });
 
     friendMarkerRef.current = new maplibregl.Marker({
@@ -1133,7 +1166,14 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     })
       .setLngLat([friendShare.coords.lng, friendShare.coords.lat])
       .addTo(map);
-  }, [friendShare, onSelectFriend]);
+
+    return () => {
+      if (friendMarkerRef.current) {
+        friendMarkerRef.current.remove();
+        friendMarkerRef.current = null;
+      }
+    };
+  }, [friendShare]);
 
   // 7. Road Closures Markers
   useEffect(() => {
@@ -1152,16 +1192,16 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       const midLng = (nodeA.coords.lng + nodeB.coords.lng) / 2;
 
       const el = document.createElement('div');
-      el.className = 'group pointer-events-auto cursor-pointer transition-transform hover:scale-110';
+      el.className = 'group pointer-events-auto cursor-pointer select-none';
       el.innerHTML = `
-        <div class="p-1 rounded-full bg-rose-600 text-white shadow-md border border-white">
+        <div class="transition-transform duration-150 group-hover:scale-110 p-1 rounded-full bg-rose-600 text-white shadow-md border border-white">
           <svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3ZM12 9v4M12 17h.01"/></svg>
         </div>
       `;
 
       el.addEventListener('click', (e) => {
         e.stopPropagation();
-        onSelectClosure?.(closure);
+        onSelectClosureRef.current?.(closure);
       });
 
       const marker = new maplibregl.Marker({
@@ -1173,7 +1213,12 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
       closureMarkersRef.current.push(marker);
     });
-  }, [roadClosures, onSelectClosure]);
+
+    return () => {
+      closureMarkersRef.current.forEach((m) => m.remove());
+      closureMarkersRef.current = [];
+    };
+  }, [roadClosures]);
 
   // 8. Pan/Focus to Selected Location
   useEffect(() => {

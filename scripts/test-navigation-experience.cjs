@@ -462,6 +462,28 @@ async function run() {
   assert.ok(campusMapCode.includes('setRotationAlignment') && campusMapCode.includes('setRotation('), 'CampusMap marker must align and rotate cleanly above map layers');
   assert.ok(campusMapCode.includes("zIndex = '40'"), 'CampusMap navigation arrow must sit above route line and other markers');
   assert.ok(campusMapCode.includes('if (isPreviewing)'), 'CampusMap should fit route bounds on preview without snapping back during manual navigation pan');
+  assert.ok(campusMapCode.includes('onSelectLocationRef'), 'CampusMap should keep callbacks in refs to avoid recreating POI markers');
+
+  // Verify no MapLibre root marker element overrides position:absolute or transform:translate(...)
+  const campus3dCode = fs.readFileSync(
+    path.join(ROOT, 'src/components/map/Campus3DMap.tsx'),
+    'utf8'
+  );
+  for (const [label, code] of [
+    ['CampusMap.tsx', campusMapCode],
+    ['Campus3DMap.tsx', campus3dCode],
+  ]) {
+    const rootMarkerLines = code
+      .split(/\r?\n/)
+      .filter((line) => /\b(el|destEl|startEl|accessEl|clusterEl)\.className\s*=/.test(line));
+    assert.ok(rootMarkerLines.length > 0, `${label} must define root MapLibre marker classNames`);
+    for (const line of rootMarkerLines) {
+      assert.ok(
+        !/\b(relative|transition-transform|hover:scale-|animate-bounce)\b/.test(line),
+        `${label} root MapLibre marker className must not override position or transform: ${line.trim()}`
+      );
+    }
+  }
 
   const orientationCode = fs.readFileSync(
     path.join(ROOT, 'src/hooks/useDeviceOrientation.ts'),

@@ -385,9 +385,9 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         : (loc.shortName || loc.name);
 
       const el = document.createElement('div');
-      el.className = 'group pointer-events-auto cursor-pointer transition-transform hover:scale-105';
+      el.className = 'group pointer-events-auto cursor-pointer select-none';
       el.innerHTML = `
-        <div class="px-2.5 py-1 rounded-full ${
+        <div class="transition-transform duration-150 origin-bottom group-hover:scale-105 px-2.5 py-1 rounded-full ${
           isSelected
             ? 'bg-slate-900 text-white shadow-md ring-2 ring-blue-500/50'
             : 'bg-white/90 dark:bg-slate-900/90 text-slate-800 dark:text-slate-100 backdrop-blur-xl shadow-[0_2px_10px_rgba(0,0,0,0.06)] border border-black/[0.06] dark:border-white/[0.08]'
@@ -432,11 +432,12 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         : 'Gate';
 
       const el = document.createElement('div');
-      el.className = `group pointer-events-auto cursor-pointer transition-transform hover:scale-110 ${
-        isSelected ? 'scale-125 z-30' : ''
-      }`;
+      el.className = 'group pointer-events-auto cursor-pointer select-none';
+      el.style.zIndex = isSelected ? '30' : '';
       el.innerHTML = `
-        <div class="px-2.5 py-1 rounded-full ${
+        <div class="transition-transform duration-150 origin-bottom group-hover:scale-110 ${
+          isSelected ? 'scale-125' : ''
+        } px-2.5 py-1 rounded-full ${
           isConfirmed
             ? 'bg-emerald-600 text-white shadow-lg ring-2 ring-emerald-400/60'
             : 'bg-amber-600 text-white shadow-lg ring-2 ring-amber-400/60'
@@ -586,13 +587,16 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     if (destEntrance) {
       if (!destinationMarkerRef.current) {
         const destEl = document.createElement('div');
-        destEl.className = 'flex flex-col items-center pointer-events-none select-none z-30 animate-bounce';
+        destEl.className = 'pointer-events-none select-none';
+        destEl.style.zIndex = '30';
         destEl.innerHTML = `
-          <div class="px-2.5 py-1 rounded-full bg-emerald-600 text-white font-extrabold text-[11px] shadow-2xl flex items-center gap-1 border-2 border-white">
-            <span>🏁</span>
-            <span>${activeRoute.destination.shortName || activeRoute.destination.name}</span>
+          <div class="flex flex-col items-center animate-bounce">
+            <div class="px-2.5 py-1 rounded-full bg-emerald-600 text-white font-extrabold text-[11px] shadow-2xl flex items-center gap-1 border-2 border-white">
+              <span>🏁</span>
+              <span>${activeRoute.destination.shortName || activeRoute.destination.name}</span>
+            </div>
+            <div class="w-1 h-3 bg-emerald-600 shadow-sm"></div>
           </div>
-          <div class="w-1 h-3 bg-emerald-600 shadow-sm"></div>
         `;
         destinationMarkerRef.current = new maplibregl.Marker({
           element: destEl,
@@ -660,22 +664,25 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         if (userMarkerRef.current) userMarkerRef.current.remove();
 
         const el = document.createElement('div');
-        el.className = 'nav-arrow-marker relative flex items-center justify-center pointer-events-none select-none';
+        el.className = 'nav-arrow-marker pointer-events-none select-none';
+        el.style.zIndex = '40';
         el.innerHTML = `
-          <!-- Accuracy Halo ring -->
-          <div class="absolute w-14 h-14 rounded-full bg-blue-500/15 border border-blue-400/30 animate-pulse"></div>
-          <!-- 3D Directional Navigation Chevron -->
-          <div class="relative w-10 h-10 flex items-center justify-center filter drop-shadow-[0_4px_10px_rgba(0,0,0,0.35)] transition-transform duration-200">
-            <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
-              <!-- Crisp White Outer Casing -->
-              <path d="M20 3L35 34L20 27L5 34L20 3Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="2.5" stroke-linejoin="round"/>
-              <!-- Vibrant Google Maps Blue Chevron Left Wing -->
-              <path d="M20 5.5L32.5 32L20 26L7.5 32L20 5.5Z" fill="#1A73E8"/>
-              <!-- Shaded Right Wing for authentic 3D lighting -->
-              <path d="M20 5.5L32.5 32L20 26V5.5Z" fill="#1557B0" opacity="0.4"/>
-              <!-- Central core point -->
-              <circle cx="20" cy="20" r="2.5" fill="#FFFFFF" opacity="0.9"/>
-            </svg>
+          <div class="relative flex items-center justify-center">
+            <!-- Accuracy Halo ring -->
+            <div class="absolute w-14 h-14 rounded-full bg-blue-500/15 border border-blue-400/30 animate-pulse"></div>
+            <!-- 3D Directional Navigation Chevron -->
+            <div class="relative w-10 h-10 flex items-center justify-center filter drop-shadow-[0_4px_10px_rgba(0,0,0,0.35)] transition-transform duration-200">
+              <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
+                <!-- Crisp White Outer Casing -->
+                <path d="M20 3L35 34L20 27L5 34L20 3Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="2.5" stroke-linejoin="round"/>
+                <!-- Vibrant Google Maps Blue Chevron Left Wing -->
+                <path d="M20 5.5L32.5 32L20 26L7.5 32L20 5.5Z" fill="#1A73E8"/>
+                <!-- Shaded Right Wing for authentic 3D lighting -->
+                <path d="M20 5.5L32.5 32L20 26V5.5Z" fill="#1557B0" opacity="0.4"/>
+                <!-- Central core point -->
+                <circle cx="20" cy="20" r="2.5" fill="#FFFFFF" opacity="0.9"/>
+              </svg>
+            </div>
           </div>
         `;
 
@@ -698,11 +705,13 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         if (userMarkerRef.current) userMarkerRef.current.remove();
 
         const el = document.createElement('div');
-        el.className = 'browse-dot-marker relative flex items-center justify-center';
+        el.className = 'browse-dot-marker pointer-events-none select-none';
         el.innerHTML = `
-          <div class="absolute w-8 h-8 rounded-full bg-blue-500/30 animate-ping"></div>
-          <div class="relative w-4 h-4 rounded-full bg-blue-600 border-2 border-white shadow-lg flex items-center justify-center">
-            <div class="w-1.5 h-1.5 rounded-full bg-white"></div>
+          <div class="relative flex items-center justify-center">
+            <div class="absolute w-8 h-8 rounded-full bg-blue-500/30 animate-ping"></div>
+            <div class="relative w-4 h-4 rounded-full bg-blue-600 border-2 border-white shadow-lg flex items-center justify-center">
+              <div class="w-1.5 h-1.5 rounded-full bg-white"></div>
+            </div>
           </div>
         `;
 
@@ -789,16 +798,18 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
 
     if (!friendMarkerRef.current) {
       const el = document.createElement('div');
-      el.className = 'cursor-pointer transform hover:scale-125 transition-transform flex flex-col items-center';
+      el.className = 'group cursor-pointer select-none';
       el.innerHTML = `
-        <div class="relative flex items-center justify-center">
-          <div class="absolute w-10 h-10 rounded-full bg-emerald-500/40 animate-ping"></div>
-          <div class="relative w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-500 border-2 border-white shadow-xl flex items-center justify-center text-white font-extrabold text-xs">
-            ${friendShare.creatorDisplayName.charAt(0).toUpperCase()}
+        <div class="transition-transform duration-150 group-hover:scale-125 flex flex-col items-center">
+          <div class="relative flex items-center justify-center">
+            <div class="absolute w-10 h-10 rounded-full bg-emerald-500/40 animate-ping"></div>
+            <div class="relative w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-500 border-2 border-white shadow-xl flex items-center justify-center text-white font-extrabold text-xs">
+              ${friendShare.creatorDisplayName.charAt(0).toUpperCase()}
+            </div>
           </div>
-        </div>
-        <div class="mt-1 px-2 py-0.5 rounded-full bg-slate-900/90 text-white font-bold text-[10px] shadow-md border border-slate-700/60 whitespace-nowrap">
-          ${friendShare.creatorDisplayName} (Friend)
+          <div class="mt-1 px-2 py-0.5 rounded-full bg-slate-900/90 text-white font-bold text-[10px] shadow-md border border-slate-700/60 whitespace-nowrap">
+            ${friendShare.creatorDisplayName} (Friend)
+          </div>
         </div>
       `;
 
@@ -828,9 +839,9 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
 
     events.forEach((ev) => {
       const el = document.createElement('div');
-      el.className = 'cursor-pointer transform hover:scale-125 transition-transform';
+      el.className = 'group cursor-pointer select-none';
       el.innerHTML = `
-        <div class="relative flex items-center justify-center">
+        <div class="relative flex items-center justify-center transition-transform duration-150 group-hover:scale-125">
           <div class="absolute w-6 h-6 rounded-full bg-purple-500/40 animate-ping"></div>
           <div class="w-5 h-5 rounded-full bg-gradient-to-tr from-purple-600 to-pink-500 border border-white shadow-md flex items-center justify-center text-white text-[9px] font-bold">
             ★
@@ -882,9 +893,9 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
       const midLat = (nodeA.coords.lat + nodeB.coords.lat) / 2;
 
       const el = document.createElement('div');
-      el.className = 'cursor-pointer transform hover:scale-110 transition-transform';
+      el.className = 'group cursor-pointer select-none';
       el.innerHTML = `
-        <div class="px-2 py-0.5 rounded-full bg-red-600/90 text-white font-bold text-[10px] shadow-md flex items-center space-x-1 border border-white">
+        <div class="transition-transform duration-150 group-hover:scale-110 px-2 py-0.5 rounded-full bg-red-600/90 text-white font-bold text-[10px] shadow-md flex items-center space-x-1 border border-white">
           <span>⚠️</span>
           <span>Road Closed</span>
         </div>
