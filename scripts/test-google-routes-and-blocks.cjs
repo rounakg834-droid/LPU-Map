@@ -96,12 +96,28 @@ async function run() {
     assert(blockRecord[0].includes('lat: 31.25350, lng: 75.70250'), `${blockId} retains the existing shared complex coordinate`);
     assert(blockRecord[0].includes('individual wing entrance coordinates remain pending physical survey'), `${blockId} entrance remains marked unverified`);
   }
-  assert(campusMapSrc.includes("btn26.textContent = 'Block 26'") && campusMapSrc.includes("btn27.textContent = 'Block 27'"), 'CampusMap renders clickable Block 26 and Block 27 labels');
-  assert(googleCampusMapSrc.includes("btn26.textContent = 'Block 26'") && googleCampusMapSrc.includes("btn27.textContent = 'Block 27'"), 'GoogleCampusMap renders clickable Block 26 and Block 27 labels');
+  const campus3dMapSrc = fs.readFileSync(
+    path.join(__dirname, '../src/components/map/Campus3DMap.tsx'),
+    'utf8'
+  );
+  assert.strictEqual(
+    campusMapSrc.includes("btn26.textContent = 'Block 26'") || campusMapSrc.includes("btn27.textContent = 'Block 27'"),
+    false,
+    'CampusMap must not render incorrect floating Block 26/27 pill labels'
+  );
+  assert.strictEqual(
+    googleCampusMapSrc.includes("btn26.textContent = 'Block 26'") || googleCampusMapSrc.includes("btn27.textContent = 'Block 27'"),
+    false,
+    'GoogleCampusMap must not render incorrect floating Block 26/27 pill labels'
+  );
+  assert(
+    campus3dMapSrc.includes("loc.id !== 'block-26' && loc.id !== 'block-27'"),
+    'Campus3DMap must suppress incorrect floating Block 26/27 labels'
+  );
   assert(searchServiceSrc.includes("'block-26'") && searchServiceSrc.includes("'block-27'"), 'SearchService indexes Block 26 and Block 27');
   assert(sheetSrc.includes('Shared Verified Complex Coordinates') && sheetSrc.includes('Get Directions'), 'PlaceDetailsSheet explains shared Block 25-28 coordinates and offers Get Directions');
-  console.log('  ✓ Clickable Block 26 & Block 27 labels rendered on Google Map and 2D Map');
-  console.log('  ✓ Shared Block 25-28 verified coordinate (31.25350, 75.70250) preserved without invention\n');
+  console.log('  ✓ Floating Block 26 & Block 27 pill labels removed across 2D, 3D, and Google maps');
+  console.log('  ✓ Shared Block 25-28 verified coordinate (31.25350, 75.70250), search, and routing preserved\n');
 
   // --------------------------------------------------------------------------
   // TEST 3: Google Routes API v2 Compute Routes (WALK & DRIVE to Block 26/27)

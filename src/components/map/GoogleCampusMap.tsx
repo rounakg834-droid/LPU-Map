@@ -274,69 +274,6 @@ export const GoogleCampusMap: React.FC<GoogleCampusMapProps> = ({
       'block-30-admin',
     ]);
 
-    const block26 = locations.find((l) => l.id === 'block-26');
-    const block27 = locations.find((l) => l.id === 'block-27');
-
-    // Render combined clickable Block 26 & Block 27 pills at verified Block 25-28 coordinate
-    const showBlock26 = block26 && (selectedCategory === 'all' || block26.category === selectedCategory || selectedLocation?.id === 'block-26');
-    const showBlock27 = block27 && (selectedCategory === 'all' || block27.category === selectedCategory || selectedLocation?.id === 'block-27');
-
-    if ((showBlock26 || showBlock27) && (block26?.coordinates || block27?.coordinates)) {
-      const anchorCoord = (block26?.coordinates || block27?.coordinates)!;
-      const clusterEl = document.createElement('div');
-      clusterEl.className = 'flex flex-col items-center pointer-events-auto select-none';
-
-      const row = document.createElement('div');
-      row.className = 'flex items-center gap-1 bg-white/95 p-0.5 rounded-full shadow-[0_4px_14px_rgba(0,0,0,0.28)] border border-slate-200';
-
-      if (showBlock26 && block26) {
-        const isSel26 = selectedLocation?.id === 'block-26';
-        const btn26 = document.createElement('button');
-        btn26.type = 'button';
-        btn26.className = `px-2.5 py-1 rounded-full text-[11px] font-bold text-white transition-transform hover:scale-105 cursor-pointer ${
-          isSel26 ? 'ring-2 ring-blue-300 scale-105' : ''
-        }`;
-        btn26.style.backgroundColor = isSel26 ? '#1d4ed8' : '#2563eb';
-        btn26.textContent = 'Block 26';
-        btn26.addEventListener('click', (e) => {
-          e.stopPropagation();
-          onSelectLocation(block26);
-        });
-        row.appendChild(btn26);
-      }
-
-      if (showBlock27 && block27) {
-        const isSel27 = selectedLocation?.id === 'block-27';
-        const btn27 = document.createElement('button');
-        btn27.type = 'button';
-        btn27.className = `px-2.5 py-1 rounded-full text-[11px] font-bold text-white transition-transform hover:scale-105 cursor-pointer ${
-          isSel27 ? 'ring-2 ring-indigo-300 scale-105' : ''
-        }`;
-        btn27.style.backgroundColor = isSel27 ? '#4338ca' : '#4f46e5';
-        btn27.textContent = 'Block 27';
-        btn27.addEventListener('click', (e) => {
-          e.stopPropagation();
-          onSelectLocation(block27);
-        });
-        row.appendChild(btn27);
-      }
-
-      const stem = document.createElement('div');
-      stem.className = 'w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] border-t-white -mt-[0.5px]';
-
-      clusterEl.appendChild(row);
-      clusterEl.appendChild(stem);
-
-      const overlay = createHtmlOverlay(
-        googleMaps,
-        map,
-        anchorCoord,
-        clusterEl,
-        selectedLocation?.id === 'block-26' || selectedLocation?.id === 'block-27' ? 120 : 80
-      );
-      if (overlay) markersRef.current.push(overlay);
-    }
-
     // Filter primary building & selected markers (never bare dots)
     const visibleLocations = locations.filter((loc) => {
       if (!loc.coordinates) return false;

@@ -354,8 +354,10 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     buildingMarkersRef.current.forEach((m) => m.remove());
     buildingMarkersRef.current = [];
 
-    // Filter only verified campus locations with valid coordinates
-    const validLocations = locations.filter((loc) => loc.coordinates !== undefined);
+    // Filter only verified campus locations with valid coordinates (exclude shared-complex Block 26/27 floating labels)
+    const validLocations = locations.filter(
+      (loc) => loc.coordinates !== undefined && loc.id !== 'block-26' && loc.id !== 'block-27'
+    );
 
     const visibleLocations = validLocations.filter((loc) => {
       // 1. Currently selected place is ALWAYS visible
