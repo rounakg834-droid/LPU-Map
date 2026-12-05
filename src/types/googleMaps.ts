@@ -28,8 +28,23 @@ export interface GoogleDirectionsOptions {
   travelMode: 'WALKING' | 'DRIVING' | 'BICYCLING' | 'TRANSIT';
 }
 
+export type GoogleRouteStatus =
+  | 'OK'
+  | 'ZERO_RESULTS'
+  | 'NOT_FOUND'
+  | 'INVALID_API_KEY'
+  | 'BILLING_ERROR'
+  | 'PERMISSION_DENIED'
+  | 'QUOTA_EXCEEDED'
+  | 'UNSUPPORTED_MODE'
+  | 'PROXY_UNAVAILABLE'
+  | 'ERROR';
+
 export interface GoogleRouteResponse {
-  status: 'OK' | 'ZERO_RESULTS' | 'NOT_FOUND' | 'ERROR';
+  status: GoogleRouteStatus;
+  errorCode?: string;
+  errorMessage?: string;
+  source?: 'google_routes_api_v2';
   pathCoordinates: Array<{ lat: number; lng: number }>;
   distanceMeters: number;
   durationSeconds: number;

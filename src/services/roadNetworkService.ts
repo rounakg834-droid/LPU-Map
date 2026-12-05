@@ -90,8 +90,29 @@ export class RoadNetworkService {
       const saved = localStorage.getItem(STORAGE_KEY_CUSTOM_NETWORK);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed && parsed.nodes && parsed.segments) {
+        // STRICT VERSION & INTEGRITY VALIDATION:
+        // Ensure cached network matches current code version and contains verified concourse split
+        const hasVerifiedConcourse = parsed?.segments?.some(
+          (s: CampusRoadSegment) => s.id === 'osm_e_422823429_14b_16'
+        );
+        const hasClearedArchway = parsed?.segments?.some(
+          (s: CampusRoadSegment) => s.id === 'osm_e_1550425055_3_4' && !s.buildingCollision?.collides
+        );
+
+        if (
+          parsed &&
+          parsed.version === CAMPUS_ROAD_NETWORK.version &&
+          parsed.nodes &&
+          parsed.segments &&
+          hasVerifiedConcourse &&
+          hasClearedArchway
+        ) {
           return parsed;
+        } else {
+          console.info(
+            `[RoadNetworkService] Discarding outdated cached road network (${parsed?.version || 'legacy'}) in favor of base network ${CAMPUS_ROAD_NETWORK.version}`
+          );
+          localStorage.removeItem(STORAGE_KEY_CUSTOM_NETWORK);
         }
       }
     } catch {
@@ -715,6 +736,15 @@ export class RoadNetworkService {
     this.saveNetwork();
     this.saveAuditLog();
     return true;
+  }
+
+  public purgeLocalStorageCache(): void {
+    try {
+      localStorage.removeItem(STORAGE_KEY_CUSTOM_NETWORK);
+      this.network = JSON.parse(JSON.stringify(CAMPUS_ROAD_NETWORK));
+    } catch {
+      // ignore
+    }
   }
 
   public resetToBaseOsm(adminEmail = 'admin@lpu.co.in'): void {

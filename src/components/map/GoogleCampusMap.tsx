@@ -28,6 +28,7 @@ interface GoogleCampusMapProps {
   selectedCategory: LocationCategory | 'all';
   activeRoute: RoutePlan | null;
   isNavigating: boolean;
+  isPreviewing?: boolean;
   isFollowing: boolean;
   onSetIsFollowing?: (following: boolean) => void;
   isNorthUp?: boolean;
@@ -42,6 +43,61 @@ interface GoogleCampusMapProps {
   onFallbackTo2D: () => void;
 }
 
+/**
+ * Creates a crisp clickable HTML pill overlay on Google Maps using OverlayView,
+ * eliminating bare circular graph dots while rendering readable campus building labels.
+ */
+function createHtmlOverlay(
+  googleMaps: any,
+  map: any,
+  coords: { lat: number; lng: number },
+  element: HTMLDivElement,
+  zIndex = 50
+) {
+  const OverlayClass = googleMaps?.OverlayView;
+  if (!OverlayClass) return null;
+
+  class HtmlBadgeOverlay extends OverlayClass {
+    private position: any;
+    private div: HTMLDivElement;
+    private zIdx: number;
+
+    constructor(pos: { lat: number; lng: number }, el: HTMLDivElement, z: number) {
+      super();
+      this.position = new googleMaps.LatLng(pos.lat, pos.lng);
+      this.div = el;
+      this.zIdx = z;
+    }
+
+    onAdd() {
+      this.div.style.position = 'absolute';
+      this.div.style.zIndex = String(this.zIdx);
+      const panes = this.getPanes();
+      panes?.overlayMouseTarget?.appendChild(this.div);
+    }
+
+    draw() {
+      const projection = this.getProjection();
+      if (!projection) return;
+      const point = projection.fromLatLngToDivPixel(this.position);
+      if (!point) return;
+      this.div.style.left = `${point.x}px`;
+      this.div.style.top = `${point.y}px`;
+      this.div.style.transform = 'translate(-50%, -100%)';
+    }
+
+    onRemove() {
+      if (this.div.parentNode) {
+        this.div.parentNode.removeChild(this.div);
+      }
+    }
+  }
+
+  const overlay = new HtmlBadgeOverlay(coords, element, zIndex);
+  overlay.setMap(map);
+  return overlay;
+}
+
 export const GoogleCampusMap: React.FC<GoogleCampusMapProps> = ({
   locations,
   selectedLocation,
@@ -51,6 +107,7 @@ export const GoogleCampusMap: React.FC<GoogleCampusMapProps> = ({
   selectedCategory,
   activeRoute,
   isNavigating,
+  isPreviewing = false,
   isFollowing,
   onSetIsFollowing,
   isNorthUp = false,
@@ -69,7 +126,9 @@ export const GoogleCampusMap: React.FC<GoogleCampusMapProps> = ({
   const mapsLibRef = useRef<any>(null);
   const markerClassRef = useRef<any>(null);
   const markersRef = useRef<any[]>([]);
+  const routeCasingPolylineRef = useRef<any>(null);
   const routePolylineRef = useRef<any>(null);
+  const startEndMarkersRef = useRef<any[]>([]);
   const userMarkerRef = useRef<any>(null);
   const userAccuracyCircleRef = useRef<any>(null);
 
@@ -187,115 +246,201 @@ export const GoogleCampusMap: React.FC<GoogleCampusMapProps> = ({
     };
   }, [onSetIsFollowing]);
 
-  // Handle Location & Event Markers
+  // Handle Location & Event Markers (Clean labeled campus markers; zero circular road graph dots)
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map) return;
+    const googleMaps = (window as any).google?.maps;
+    if (!map || !googleMaps) return;
 
-    // Clear previous markers
+    // Clear previous markers / overlays
     markersRef.current.forEach((m) => m.setMap(null));
     markersRef.current = [];
 
-    const MarkerClass = markerClassRef.current || (window as any).google?.maps?.Marker;
-    const SymbolPath = (window as any).google?.maps?.SymbolPath;
+    const MarkerClass = markerClassRef.current || googleMaps?.Marker;
+    const SymbolPath = googleMaps?.SymbolPath;
 
-    if (!MarkerClass || !SymbolPath) return;
+    // Key campus landmarks + Block 26 & Block 27 + verified academic buildings
+    const primaryIds = new Set([
+      'lpu-main-gate',
+      'baldevraj-mittal-auditorium',
+      'uni-health-center',
+      'unimall',
+      'block-34',
+      'block-36',
+      'block-38',
+      'central-library',
+      'unipolis',
+      'unihospital',
+      'block-30-admin',
+    ]);
 
-    // Filter campus locations
+    const block26 = locations.find((l) => l.id === 'block-26');
+    const block27 = locations.find((l) => l.id === 'block-27');
+
+    // Render combined clickable Block 26 & Block 27 pills at verified Block 25-28 coordinate
+    const showBlock26 = block26 && (selectedCategory === 'all' || block26.category === selectedCategory || selectedLocation?.id === 'block-26');
+    const showBlock27 = block27 && (selectedCategory === 'all' || block27.category === selectedCategory || selectedLocation?.id === 'block-27');
+
+    if ((showBlock26 || showBlock27) && (block26?.coordinates || block27?.coordinates)) {
+      const anchorCoord = (block26?.coordinates || block27?.coordinates)!;
+      const clusterEl = document.createElement('div');
+      clusterEl.className = 'flex flex-col items-center pointer-events-auto select-none';
+
+      const row = document.createElement('div');
+      row.className = 'flex items-center gap-1 bg-white/95 p-0.5 rounded-full shadow-[0_4px_14px_rgba(0,0,0,0.28)] border border-slate-200';
+
+      if (showBlock26 && block26) {
+        const isSel26 = selectedLocation?.id === 'block-26';
+        const btn26 = document.createElement('button');
+        btn26.type = 'button';
+        btn26.className = `px-2.5 py-1 rounded-full text-[11px] font-bold text-white transition-transform hover:scale-105 cursor-pointer ${
+          isSel26 ? 'ring-2 ring-blue-300 scale-105' : ''
+        }`;
+        btn26.style.backgroundColor = isSel26 ? '#1d4ed8' : '#2563eb';
+        btn26.textContent = 'Block 26';
+        btn26.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onSelectLocation(block26);
+        });
+        row.appendChild(btn26);
+      }
+
+      if (showBlock27 && block27) {
+        const isSel27 = selectedLocation?.id === 'block-27';
+        const btn27 = document.createElement('button');
+        btn27.type = 'button';
+        btn27.className = `px-2.5 py-1 rounded-full text-[11px] font-bold text-white transition-transform hover:scale-105 cursor-pointer ${
+          isSel27 ? 'ring-2 ring-indigo-300 scale-105' : ''
+        }`;
+        btn27.style.backgroundColor = isSel27 ? '#4338ca' : '#4f46e5';
+        btn27.textContent = 'Block 27';
+        btn27.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onSelectLocation(block27);
+        });
+        row.appendChild(btn27);
+      }
+
+      const stem = document.createElement('div');
+      stem.className = 'w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] border-t-white -mt-[0.5px]';
+
+      clusterEl.appendChild(row);
+      clusterEl.appendChild(stem);
+
+      const overlay = createHtmlOverlay(
+        googleMaps,
+        map,
+        anchorCoord,
+        clusterEl,
+        selectedLocation?.id === 'block-26' || selectedLocation?.id === 'block-27' ? 120 : 80
+      );
+      if (overlay) markersRef.current.push(overlay);
+    }
+
+    // Filter primary building & selected markers (never bare dots)
     const visibleLocations = locations.filter((loc) => {
       if (!loc.coordinates) return false;
+      if (loc.id === 'block-26' || loc.id === 'block-27' || loc.id === 'block-25-28') return false;
+      if (loc.id === 'building-41' && !loc.isEntranceConfirmed && selectedLocation?.id !== 'building-41') {
+        return false;
+      }
+      const isSelected = selectedLocation?.id === loc.id;
+      if (isSelected) return true;
+      if (!primaryIds.has(loc.id)) return false;
       if (selectedCategory !== 'all' && loc.category !== selectedCategory) return false;
       return true;
     });
 
     visibleLocations.forEach((loc) => {
       const isSelected = selectedLocation?.id === loc.id;
-      const isBuilding41 = loc.id === 'building-41' || loc.blockNumber === '41';
-
-      // Use verified entrance coordinates where available
       const markerPosition = loc.entranceCoordinates || loc.coordinates!;
 
-      // Custom marker icon based on selection and category
-      const fillColor = isBuilding41 ? '#f59e0b' : isSelected ? '#2563eb' : '#0f172a';
-      const scale = isSelected ? 9 : isBuilding41 ? 8 : 6;
+      let bgColor = '#1e293b';
+      let label = loc.shortName || loc.name;
+      if (loc.id === 'lpu-main-gate') {
+        bgColor = '#059669';
+        label = 'Main Gate';
+      } else if (loc.id === 'baldevraj-mittal-auditorium') {
+        bgColor = '#8b5cf6';
+        label = 'Mittal Auditorium';
+      } else if (loc.id === 'uni-health-center') {
+        bgColor = '#dc2626';
+        label = 'Uni Health Center';
+      } else if (loc.id === 'unimall') {
+        bgColor = '#d97706';
+        label = 'UniMall';
+      } else if (loc.blockNumber) {
+        bgColor = '#0284c7';
+        label = `Block ${loc.blockNumber}`;
+      }
 
-      const marker = new MarkerClass({
-        position: { lat: markerPosition.lat, lng: markerPosition.lng },
-        map,
-        title: loc.shortName || loc.name,
-        icon: {
-          path: SymbolPath.CIRCLE,
-          fillColor: fillColor,
-          fillOpacity: 0.95,
-          scale: scale,
-          strokeColor: '#ffffff',
-          strokeWeight: 2,
-        },
-        zIndex: isSelected ? 100 : isBuilding41 ? 90 : 50,
-      });
-
-      marker.addListener('click', () => {
+      const el = document.createElement('div');
+      el.className = 'flex flex-col items-center cursor-pointer pointer-events-auto select-none transition-transform hover:scale-105';
+      el.innerHTML = `
+        <div style="background-color: ${isSelected ? '#2563eb' : bgColor};"
+             class="px-2.5 py-1 rounded-full shadow-[0_3px_12px_rgba(0,0,0,0.3)] border-[1.5px] border-white text-white text-[11px] font-bold whitespace-nowrap ${
+               isSelected ? 'scale-110 ring-4 ring-blue-400/50' : ''
+             }">
+          ${label}
+        </div>
+        <div style="border-top-color: ${isSelected ? '#2563eb' : bgColor};" class="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] -mt-[0.5px]"></div>
+      `;
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
         onSelectLocation(loc);
       });
 
-      markersRef.current.push(marker);
+      const overlay = createHtmlOverlay(googleMaps, map, markerPosition, el, isSelected ? 120 : 70);
+      if (overlay) markersRef.current.push(overlay);
     });
 
     // Event markers
-    events.forEach((evt) => {
-      if (!evt.coordinates) return;
-      const isSelected = selectedEvent?.id === evt.id;
+    if (MarkerClass && SymbolPath) {
+      events.forEach((evt) => {
+        if (!evt.coordinates) return;
+        const isSelected = selectedEvent?.id === evt.id;
 
-      const evtMarker = new MarkerClass({
-        position: { lat: evt.coordinates.lat, lng: evt.coordinates.lng },
-        map,
-        title: `Event: ${evt.title}`,
-        icon: {
-          path: SymbolPath.BACKWARD_CLOSED_ARROW,
-          fillColor: isSelected ? '#dc2626' : '#ea580c',
-          fillOpacity: 1,
-          scale: 5,
-          strokeColor: '#ffffff',
-          strokeWeight: 1.5,
-        },
-        zIndex: isSelected ? 120 : 80,
+        const evtMarker = new MarkerClass({
+          position: { lat: evt.coordinates.lat, lng: evt.coordinates.lng },
+          map,
+          title: `Event: ${evt.title}`,
+          icon: {
+            path: SymbolPath.BACKWARD_CLOSED_ARROW,
+            fillColor: isSelected ? '#dc2626' : '#ea580c',
+            fillOpacity: 1,
+            scale: 5,
+            strokeColor: '#ffffff',
+            strokeWeight: 1.5,
+          },
+          zIndex: isSelected ? 120 : 80,
+        });
+
+        evtMarker.addListener('click', () => {
+          onSelectEvent?.(evt);
+        });
+
+        markersRef.current.push(evtMarker);
       });
-
-      evtMarker.addListener('click', () => {
-        onSelectEvent?.(evt);
-      });
-
-      markersRef.current.push(evtMarker);
-    });
-
-    // Friend live marker (Phase 5 & 7 "Meet My Friend")
-    if (friendShare && friendShare.coords) {
-      const friendMarker = new MarkerClass({
-        position: {
-          lat: friendShare.coords.lat,
-          lng: friendShare.coords.lng,
-        },
-        map,
-        title: `${friendShare.creatorDisplayName}'s Live GPS`,
-        icon: {
-          path: SymbolPath.CIRCLE,
-          fillColor: '#10b981',
-          fillOpacity: 1,
-          scale: 9,
-          strokeColor: '#ffffff',
-          strokeWeight: 2.5,
-        },
-        zIndex: 150,
-      });
-
-      friendMarker.addListener('click', () => {
-        onSelectFriend?.();
-      });
-
-      markersRef.current.push(friendMarker);
     }
 
-    // Road Closures markers
+    // Friend live marker
+    if (friendShare && friendShare.coords) {
+      const fEl = document.createElement('div');
+      fEl.className = 'cursor-pointer pointer-events-auto';
+      fEl.innerHTML = `
+        <div class="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow-md border border-white">
+          ${friendShare.creatorDisplayName}
+        </div>
+      `;
+      fEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onSelectFriend?.();
+      });
+      const overlay = createHtmlOverlay(googleMaps, map, friendShare.coords, fEl, 150);
+      if (overlay) markersRef.current.push(overlay);
+    }
+
+    // Road Closures badges (no circle dot)
     roadClosures.forEach((closure) => {
       const nodeA = campusRouteGraph.nodes[closure.nodeA];
       const nodeB = campusRouteGraph.nodes[closure.nodeB];
@@ -304,21 +449,15 @@ export const GoogleCampusMap: React.FC<GoogleCampusMapProps> = ({
       const midLat = (nodeA.coords.lat + nodeB.coords.lat) / 2;
       const midLng = (nodeA.coords.lng + nodeB.coords.lng) / 2;
 
-      const closureMarker = new MarkerClass({
-        position: { lat: midLat, lng: midLng },
-        map,
-        title: `Closed: ${closure.title} - ${closure.reason}`,
-        icon: {
-          path: SymbolPath.CIRCLE,
-          fillColor: '#ef4444',
-          fillOpacity: 0.9,
-          scale: 6,
-          strokeColor: '#ffffff',
-          strokeWeight: 1.5,
-        },
-        zIndex: 110,
-      });
-      markersRef.current.push(closureMarker);
+      const cEl = document.createElement('div');
+      cEl.className = 'pointer-events-auto';
+      cEl.innerHTML = `
+        <div class="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-bold shadow border border-white">
+          Closed
+        </div>
+      `;
+      const overlay = createHtmlOverlay(googleMaps, map, { lat: midLat, lng: midLng }, cEl, 110);
+      if (overlay) markersRef.current.push(overlay);
     });
   }, [
     isLoaded,
@@ -334,22 +473,35 @@ export const GoogleCampusMap: React.FC<GoogleCampusMapProps> = ({
     onSelectFriend,
   ]);
 
-  // Handle Active Route Polyline
+  // Handle Active Route Polyline & Start / Destination Pins (visible in both Preview & Active Navigation)
   useEffect(() => {
     const map = mapInstanceRef.current;
+    const googleMaps = (window as any).google?.maps;
     if (!map) return;
 
+    if (routeCasingPolylineRef.current) {
+      routeCasingPolylineRef.current.setMap(null);
+      routeCasingPolylineRef.current = null;
+    }
     if (routePolylineRef.current) {
       routePolylineRef.current.setMap(null);
       routePolylineRef.current = null;
     }
+    startEndMarkersRef.current.forEach((m) => m.setMap(null));
+    startEndMarkersRef.current = [];
 
-    if (!activeRoute || activeRoute.status !== 'available' || activeRoute.pathCoordinates.length < 2) {
+    const shouldShowRoute =
+      (isNavigating || isPreviewing) &&
+      activeRoute &&
+      activeRoute.status === 'available' &&
+      activeRoute.pathCoordinates.length >= 2;
+
+    if (!shouldShowRoute || !activeRoute) {
       return;
     }
 
-    const PolylineClass = mapsLibRef.current?.Polyline || (window as any).google?.maps?.Polyline;
-    const LatLngBoundsClass = mapsLibRef.current?.LatLngBounds || (window as any).google?.maps?.LatLngBounds;
+    const PolylineClass = mapsLibRef.current?.Polyline || googleMaps?.Polyline;
+    const LatLngBoundsClass = mapsLibRef.current?.LatLngBounds || googleMaps?.LatLngBounds;
 
     if (!PolylineClass) return;
 
@@ -358,30 +510,73 @@ export const GoogleCampusMap: React.FC<GoogleCampusMapProps> = ({
       lng: pt.lng,
     }));
 
-    const polyline = new PolylineClass({
+    // High-contrast outer casing
+    routeCasingPolylineRef.current = new PolylineClass({
+      path,
+      geodesic: true,
+      strokeColor: '#1d4ed8',
+      strokeOpacity: 0.55,
+      strokeWeight: 10,
+      map,
+      zIndex: 59,
+    });
+
+    // Vivid Google-style blue navigation polyline
+    routePolylineRef.current = new PolylineClass({
       path,
       geodesic: true,
       strokeColor: '#2563eb',
-      strokeOpacity: 0.95,
+      strokeOpacity: 0.98,
       strokeWeight: 6,
       map,
       zIndex: 60,
     });
 
-    routePolylineRef.current = polyline;
+    // Start Marker
+    const startCoord = activeRoute.origin || activeRoute.pathCoordinates[0];
+    if (startCoord && googleMaps) {
+      const startEl = document.createElement('div');
+      startEl.className = 'flex flex-col items-center pointer-events-none';
+      startEl.innerHTML = `
+        <div class="px-2 py-0.5 rounded-full bg-slate-900 text-white font-bold text-[10px] shadow-md border border-white whitespace-nowrap">
+          Start (Your GPS)
+        </div>
+        <div class="w-0.5 h-2 bg-slate-900"></div>
+      `;
+      const startOverlay = createHtmlOverlay(googleMaps, map, startCoord, startEl, 130);
+      if (startOverlay) startEndMarkersRef.current.push(startOverlay);
+    }
 
-    // Fit map bounds to route upon creation if user is not currently navigating
-    if (!isNavigating && path.length > 0 && LatLngBoundsClass) {
+    // Destination Marker
+    const destCoord =
+      activeRoute.destination.entranceCoordinates ||
+      activeRoute.destination.coordinates ||
+      activeRoute.pathCoordinates[activeRoute.pathCoordinates.length - 1];
+    if (destCoord && googleMaps) {
+      const destEl = document.createElement('div');
+      destEl.className = 'flex flex-col items-center pointer-events-none';
+      destEl.innerHTML = `
+        <div class="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white font-bold text-[10px] shadow-md border border-white whitespace-nowrap">
+          ${activeRoute.destination.shortName || activeRoute.destination.name}
+        </div>
+        <div class="w-0.5 h-2 bg-emerald-600"></div>
+      `;
+      const destOverlay = createHtmlOverlay(googleMaps, map, destCoord, destEl, 135);
+      if (destOverlay) startEndMarkersRef.current.push(destOverlay);
+    }
+
+    // Fit map bounds to route upon preview or when starting
+    if ((isPreviewing || !isNavigating) && path.length > 0 && LatLngBoundsClass) {
       const bounds = new LatLngBoundsClass();
       path.forEach((pt: any) => bounds.extend(pt));
       map.fitBounds(bounds, {
-        top: 60,
-        bottom: 120,
+        top: 90,
+        bottom: isPreviewing ? 300 : 140,
         left: 40,
         right: 40,
       });
     }
-  }, [isLoaded, activeRoute, isNavigating]);
+  }, [isLoaded, activeRoute, isNavigating, isPreviewing]);
 
   // Handle User Location Puck & Heading
   useEffect(() => {

@@ -99,6 +99,11 @@ export class RouteQualityService {
     };
 
     for (const b of this.buildings) {
+      // Elevated structures (e.g. layer=1 bridges) or subterranean basements (layer=-1)
+      // do not physically block ground-level walkways and archways
+      const layer = b.properties?.tags?.layer;
+      if (layer && layer !== '0') continue;
+
       const ring = b.geometry?.coordinates?.[0];
       if (!ring || ring.length < 3) continue;
 

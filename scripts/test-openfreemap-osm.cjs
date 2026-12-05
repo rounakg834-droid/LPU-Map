@@ -51,14 +51,14 @@ if (!hasWalkwayLayer || !hasRoadLayer || highwaysFile.features.length !== 153) p
 // 5. Preserved User-Provided Locations
 const locationsFile = fs.readFileSync(path.join(__dirname, '../src/data/locations.ts'), 'utf-8');
 const hasMainGate = locationsFile.includes('31.260691694532763') && locationsFile.includes('75.70675425232257');
-const hasUniMall = locationsFile.includes('31.25420') && locationsFile.includes('75.70560');
+const hasUniMall = locationsFile.includes('31.255778910527578') && locationsFile.includes('75.7054849665519');
 const hasHealthCenter = locationsFile.includes('31.258118286319235') && locationsFile.includes('75.70678342134359');
 const hasAuditorium = locationsFile.includes('31.258513739139417') && locationsFile.includes('75.70787809596429');
 const hasBuilding41 = locationsFile.includes('31.251697') && locationsFile.includes('75.701877');
 
 console.log('\nTEST 5: Preserved User-Provided Reference Coordinates');
 console.log(`  ${hasMainGate ? '✓' : '✗'} LPU Main Gate preserved (31.260692, 75.706754): ${hasMainGate}`);
-console.log(`  ${hasUniMall ? '✓' : '✗'} UniMall preserved (31.25360, 75.70380): ${hasUniMall}`);
+console.log(`  ${hasUniMall ? '✓' : '✗'} UniMall updated (31.255779, 75.705485): ${hasUniMall}`);
 console.log(`  ${hasHealthCenter ? '✓' : '✗'} Uni Health Center preserved (31.258118, 75.706783): ${hasHealthCenter}`);
 console.log(`  ${hasAuditorium ? '✓' : '✗'} Sh. Baldevraj Mittal Auditorium preserved (31.258514, 75.707878): ${hasAuditorium}`);
 console.log(`  ${hasBuilding41 ? '✓' : '✗'} Building 41 entrance preserved (31.251697, 75.701877): ${hasBuilding41}`);

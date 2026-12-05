@@ -23,7 +23,7 @@ interface ModeSelectorProps {
   userCoords: Coordinates | null;
   onStartNavigation: (routePlan: RoutePlan) => void;
   onRequestGps: () => void;
-  preferEngine?: 'campus' | 'google';
+  preferEngine?: 'campus' | 'google' | 'valhalla';
 }
 
 export const ModeSelector: React.FC<ModeSelectorProps> = ({
@@ -104,7 +104,9 @@ export const ModeSelector: React.FC<ModeSelectorProps> = ({
         {isLoading ? (
           <div className="py-4 flex items-center justify-center gap-2 text-slate-500">
             <Loader2 className="w-4 h-4 animate-spin text-brand-600" />
-            <span className="text-xs font-medium">Calculating verified campus route...</span>
+            <span className="text-xs font-medium">
+              {preferEngine === 'valhalla' ? 'Calculating OSM road route...' : 'Calculating verified campus route...'}
+            </span>
           </div>
         ) : routePlan?.status === 'available' ? (
           <div className="space-y-2">
@@ -147,15 +149,38 @@ export const ModeSelector: React.FC<ModeSelectorProps> = ({
               <span>Start Live GPS Navigation</span>
             </button>
           </div>
-        ) : routePlan?.status === 'unavailable' ? (
-          <div className="p-3 bg-amber-50/90 border border-amber-200/80 rounded-xl space-y-1.5 text-amber-900">
+        ) : routePlan?.status === 'unavailable' || routePlan?.status === 'error' ? (
+          <div className={`p-3 border rounded-xl space-y-1.5 ${
+            routePlan.status === 'error'
+              ? 'bg-rose-50/90 border-rose-200/80 text-rose-900'
+              : 'bg-amber-50/90 border-amber-200/80 text-amber-900'
+          }`}>
             <div className="flex items-center gap-1.5 font-bold text-xs">
-              <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
-              <span>Route Unavailable for {currentModeConfig?.label} Mode</span>
+              <AlertCircle className={`w-4 h-4 flex-shrink-0 ${
+                routePlan.status === 'error' ? 'text-rose-600' : 'text-amber-600'
+              }`} />
+              <span>
+                {routePlan.requiresGpsPermission
+                  ? 'Live GPS Required'
+                  : routePlan.status === 'error'
+                  ? `${routePlan.sourceEngine === 'valhalla' ? 'Valhalla' : preferEngine === 'google' ? 'Google Routes' : 'Campus Routing'} Error (${routePlan.errorCode || 'API'})`
+                  : `Route Unavailable for ${currentModeConfig?.label} Mode`}
+              </span>
             </div>
-            <p className="text-[11px] leading-relaxed text-amber-800">
+            <p className={`text-[11px] leading-relaxed ${
+              routePlan.status === 'error' ? 'text-rose-800' : 'text-amber-800'
+            }`}>
               {routePlan.unreachableReason || routePlan.accessibilityNotice}
             </p>
+            {routePlan.requiresGpsPermission && (
+              <button
+                type="button"
+                onClick={onRequestGps}
+                className="mt-1 text-xs font-bold text-brand-700 hover:text-brand-800 underline block"
+              >
+                Acquire / Retry Live GPS
+              </button>
+            )}
             {currentMode === 'wheelchair' && (
               <p className="text-[10px] text-amber-700 pt-1 border-t border-amber-200/60">
                 To prevent student hazard, wheelchair navigation strictly requires confirmed grade-level ramps.
@@ -180,7 +205,11 @@ export const ModeSelector: React.FC<ModeSelectorProps> = ({
         <div className="pt-1.5 border-t border-slate-100 flex items-start gap-1 text-[10px] text-slate-400 leading-tight">
           <Info className="w-3 h-3 text-brand-600 flex-shrink-0 mt-0.5" />
           <span>
-            {currentMode === 'car'
+            {preferEngine === 'google'
+              ? 'Routes calculated via Google Routes API v2 (backend proxy).'
+              : preferEngine === 'valhalla'
+              ? 'Primary: Valhalla road routing from OpenStreetMap. If unavailable, the route uses the verified campus graph and identifies that fallback.'
+              : currentMode === 'car'
               ? 'Private vehicles restricted from central pedestrian corridors.'
               : currentMode === 'wheelchair'
               ? 'Ramp and elevator data strictly enforced.'

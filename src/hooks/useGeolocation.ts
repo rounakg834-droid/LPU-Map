@@ -28,11 +28,18 @@ export function useGeolocation() {
         setPosition(newPos);
         setStatus('granted');
         setErrorMessage(null);
+        if (newPos.coords.accuracy <= 50) {
+          setWarningMessage(null);
+        }
       },
       onError: (errStatus, message) => {
         setStatus(errStatus);
         setErrorMessage(message);
-        clearCurrentWatch();
+        // Only terminate watchPosition on permanent permission/environment errors;
+        // keep watching on transient Android timeouts or temporary GPS loss so fixes recover automatically.
+        if (errStatus === 'denied' || errStatus === 'insecure_context') {
+          clearCurrentWatch();
+        }
       },
       onWarning: (_warnStatus, message) => {
         setWarningMessage(message);

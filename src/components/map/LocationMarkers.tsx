@@ -100,12 +100,18 @@ export const LocationMarkers: React.FC<LocationMarkersProps> = ({
       list.push(healthCenter);
     }
 
+    const unimall = sourceList.find((l) => l.id === 'unimall');
+    if (unimall && unimall.coordinates) {
+      list.push(unimall);
+    }
+
     // Include user-selected location if active and not already added
     if (selectedLocation && selectedLocation.coordinates) {
       if (
         selectedLocation.id !== 'lpu-main-gate' &&
         selectedLocation.id !== 'baldevraj-mittal-auditorium' &&
-        selectedLocation.id !== 'uni-health-center'
+        selectedLocation.id !== 'uni-health-center' &&
+        selectedLocation.id !== 'unimall'
       ) {
         // Preserve Building 41 in DB, but hide public marker until approved
         if (selectedLocation.id !== 'building-41' || selectedLocation.isEntranceConfirmed) {
@@ -207,6 +213,33 @@ export const LocationMarkers: React.FC<LocationMarkersProps> = ({
         className: 'health-center-candidate-marker',
         iconSize: [146, 32],
         iconAnchor: [73, 31],
+        tooltipAnchor: [0, -30],
+      });
+    }
+
+    // Specialized prominent amber badge marker for UniMall
+    if (loc.id === 'unimall') {
+      const html = `
+        <div class="relative group cursor-pointer flex flex-col items-center justify-center transition-transform duration-200">
+          ${isSelected ? `<div class="absolute -inset-2 rounded-full bg-amber-500/35 animate-ping"></div>` : ''}
+          <div style="background-color: #d97706;" 
+               class="px-2.5 py-1 rounded-full shadow-[0_4px_14px_rgba(217,119,6,0.5)] border-[1.5px] border-white flex items-center gap-1.5 text-white font-bold transition-all duration-150 transform group-hover:scale-105 ${
+                 isSelected ? 'scale-110 ring-4 ring-amber-400/50 shadow-amber-600/50' : ''
+               }">
+            <svg class="w-3.5 h-3.5 text-white flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/>
+            </svg>
+            <span class="text-[11px] font-sans font-bold tracking-tight whitespace-nowrap leading-none">UniMall</span>
+          </div>
+          <div style="border-top-color: #d97706;" class="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] -mt-[0.5px]"></div>
+        </div>
+      `;
+
+      return L.divIcon({
+        html,
+        className: 'unimall-verified-marker',
+        iconSize: [88, 32],
+        iconAnchor: [44, 31],
         tooltipAnchor: [0, -30],
       });
     }

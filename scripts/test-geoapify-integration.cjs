@@ -136,10 +136,14 @@ const routingServiceFile = fs.readFileSync(
   'utf8'
 );
 
-// 1. Campus graph is primary
-const usesCampusGraph = routingServiceFile.includes('findShortestPath');
-assert.strictEqual(usesCampusGraph, true, 'Internal campus graph used for navigation');
-console.log('  ✓ Local verified campus graph is primary router: true');
+// 1. MapLibre prefers Valhalla, with the verified campus graph as explicit fallback
+const valhallaPrimaryIndex = routingServiceFile.indexOf("if (preferEngine === 'valhalla')");
+const campusFallbackIndex = routingServiceFile.indexOf('const campusPlan = await this.calculateCampusGraphRoute', valhallaPrimaryIndex);
+const hasExplicitFallbackLabel = routingServiceFile.includes('using the verified campus graph fallback');
+assert(valhallaPrimaryIndex >= 0, 'Valhalla route branch exists');
+assert(campusFallbackIndex > valhallaPrimaryIndex, 'Campus graph follows the Valhalla primary route');
+assert.strictEqual(hasExplicitFallbackLabel, true, 'Campus fallback is identified in route notes');
+console.log('  ✓ MapLibre prefers Valhalla and labels verified campus-graph fallback: true');
 
 // 2. Strict guardrails for candidate locations with unverified entrance
 const guardsMainGate = routingServiceFile.includes('lpu-main-gate');

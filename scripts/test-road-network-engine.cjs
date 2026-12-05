@@ -17,7 +17,7 @@ const buildingsData = JSON.parse(fs.readFileSync('src/data/osm_buildings.geojson
 
 // Test 1: Imported Road Segments & Intersections Count
 console.log('TEST 1: Dataset Geometry & Node Integrity');
-assert(networkData.summary.totalSegments === 322, `Expected 322 segments, got ${networkData.summary.totalSegments}`);
+assert(networkData.summary.totalSegments === 323, `Expected 323 segments, got ${networkData.summary.totalSegments}`);
 assert(networkData.summary.totalNodes === 242, `Expected 242 nodes, got ${networkData.summary.totalNodes}`);
 assert(networkData.summary.totalWays === 153, `Expected 153 ways, got ${networkData.summary.totalWays}`);
 assert(networkData.summary.totalLengthKm >= 34.0, `Expected >= 34 km, got ${networkData.summary.totalLengthKm}`);
@@ -28,7 +28,7 @@ console.log(`  ✓ Total Mapped Network Length: ${networkData.summary.totalLengt
 // Test 2: Connected Components & Disconnected Clusters Identification
 console.log('TEST 2: Graph Connectivity & Disconnected Component Detection');
 assert(networkData.summary.componentCount === 7, `Expected 7 components, got ${networkData.summary.componentCount}`);
-assert(networkData.summary.mainComponentSize === 316, `Expected main component size 316, got ${networkData.summary.mainComponentSize}`);
+assert(networkData.summary.mainComponentSize === 317, `Expected main component size 317, got ${networkData.summary.mainComponentSize}`);
 const disconnectedSegments = networkData.segments.filter(s => s.componentId > 1);
 assert(disconnectedSegments.length === 6, `Expected 6 disconnected segments, got ${disconnectedSegments.length}`);
 console.log(`  ✓ Detected Contiguous Graph Components: ${networkData.summary.componentCount}`);
@@ -63,12 +63,12 @@ for (const s of networkData.segments) {
   }
 }
 assert(distancePrecisionErrors === 0, `Found ${distancePrecisionErrors} segments with distance mismatch`);
-console.log('  ✓ 322/322 segments have exact Haversine polyline length measurements within +/-1m\n');
+console.log('  ✓ 323/323 segments have exact Haversine polyline length measurements within +/-1m\n');
 
 // Test 4: Building Collision Detection Audit
 console.log('TEST 4: Building Collision Detection Audit');
 const collidingSegments = networkData.segments.filter(s => s.buildingCollision?.collides);
-assert(collidingSegments.length === 10, `Expected 10 colliding segments, got ${collidingSegments.length}`);
+assert(collidingSegments.length === 6, `Expected 6 colliding segments, got ${collidingSegments.length}`);
 console.log(`  ✓ Successfully audited against ${buildingsData.features.length} real OSM building polygons.`);
 console.log(`  ✓ Detected ${collidingSegments.length} segments with building footprint crossings:`);
 collidingSegments.forEach(s => {
@@ -187,7 +187,7 @@ const g1Node = '13403163986';
 const unimallNode = '14127730520';
 const walkRoute = aStarTest(g1Node, unimallNode, 'walking');
 assert(walkRoute !== null, 'Walking route from Gate 1 to UniMall should exist');
-assert(walkRoute.dist === 611, `Expected 611m, got ${walkRoute.dist}m`);
+assert(walkRoute.dist === 597, `Expected 597m, got ${walkRoute.dist}m`);
 console.log(`  ✓ WALKING: Gate 1 to UniMall resolved along paved paths (${walkRoute.dist}m, ${walkRoute.edges.length} edges)`);
 
 // 5b. Car mode constraint: Barred from pedestrian promenade

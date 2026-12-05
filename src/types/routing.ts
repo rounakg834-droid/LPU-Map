@@ -58,7 +58,7 @@ export interface IRoutingService {
     origin: Coordinates | null,
     destination: CampusLocation,
     mode: NavigationMode,
-    preferEngine?: 'campus' | 'google'
+    preferEngine?: 'campus' | 'google' | 'valhalla'
   ): Promise<RoutePlan>;
   generateInstructions(
     pathNodes: CampusGraphNode[],

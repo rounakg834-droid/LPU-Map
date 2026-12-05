@@ -30,10 +30,11 @@ interface PlaceDetailsSheetProps {
   onClose: () => void;
   userCoords: Coordinates | null;
   onShowToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
+  onGetDirections?: (location: CampusLocation) => void;
   onStartNavigation?: (plan: import('../../types/navigation').RoutePlan) => void;
   onRequestGps?: () => void;
   onAddEvent?: (locationId: string) => void;
-  preferEngine?: 'campus' | 'google';
+  preferEngine?: 'campus' | 'google' | 'valhalla';
 }
 
 export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
@@ -43,6 +44,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
   onClose,
   userCoords,
   onShowToast,
+  onGetDirections,
   onStartNavigation,
   onRequestGps,
   onAddEvent,
@@ -233,8 +235,12 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
               onShowToast('Location verification pending: Physical survey required before routing can be calculated.', 'warning');
               return;
             }
-            setShowDirections(!showDirections);
-            setIsExpanded(true);
+            if (onGetDirections) {
+              onGetDirections(location);
+            } else {
+              setShowDirections(!showDirections);
+              setIsExpanded(true);
+            }
           }}
           disabled={!location.coordinates}
           className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition active:scale-95 whitespace-nowrap shadow-sm ${
@@ -246,7 +252,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
           }`}
         >
           <Navigation className="w-3.5 h-3.5 fill-current" />
-          <span>{location.coordinates ? 'Directions' : 'Verification Pending'}</span>
+          <span>{location.coordinates ? 'Get Directions' : 'Verification Pending'}</span>
         </button>
 
         <button
@@ -304,6 +310,19 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
           isExpanded ? 'block' : 'hidden md:block'
         }`}
       >
+        {/* Block 26 / Block 27 Shared Complex Coordinate Disclosure */}
+        {(location.id === 'block-26' || location.id === 'block-27') && (
+          <div className="p-3.5 rounded-2xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 space-y-1.5">
+            <div className="flex items-center gap-2 text-blue-800 dark:text-blue-300 font-bold text-xs uppercase tracking-wider">
+              <Info className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <span>Shared Verified Complex Coordinates</span>
+            </div>
+            <p className="text-xs text-blue-900 dark:text-blue-200 leading-relaxed">
+              Separate standalone coordinates for Block 26 and Block 27 are not differentiated in existing campus/OSM records. Navigation uses the verified Block 25–28 (Mittal School of Business) complex coordinate (31.25350, 75.70250) without fabricating individual building offsets.
+            </p>
+          </div>
+        )}
+
         {/* Location Verification Pending Notice Card */}
         {(!location.coordinates || location.verificationStatus === 'pending_survey') && (
           <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 space-y-2">

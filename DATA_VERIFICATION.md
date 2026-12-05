@@ -62,6 +62,12 @@ To protect navigation safety and accuracy for university students, this project 
 
 ## 3. Phase 2 Campus Routing Graph Verification
 
+### Valhalla OSM Input and Audit Boundary
+
+Valhalla tiles are built from the existing raw OpenStreetMap extract at `src/data/lpu_osm_raw.xml`, converted to PBF without editing road geometry or merging the separately curated campus graph. Its nominal bounds are `75.698,31.248,75.710,31.260` and its latest object timestamp is `2026-11-14`. Osmium reports 3,401 nodes, 431 ways, and 9 relations; the existing parsed highway subset contains 153 ways. Complete OSM ways extend beyond the extract's nominal bounds, so tile coverage follows the included OSM primitives rather than clipping or snapping them.
+
+The curated `src/data/campusRoadNetwork.json` remains a separate fallback dataset: its audit records 242 nodes, 323 segments, seven components (317 segments in component 1), and six detected collisions. Do not merge disconnected components or use this graph as the Valhalla OSM source. Existing stored geometry and verification warnings remain unchanged. Valhalla routing does not currently consume live road closures or provide verified wheelchair access.
+
 The campus path network graph (`src/data/campusRouteGraph.ts`) models 30 nodes and 56 directed edges across Lovely Professional University:
 
 ### Mode-Specific Network Permissibility
@@ -217,3 +223,12 @@ Only confirmed university phone numbers are configured in the Emergency SOS modu
 - [ ] Indoor LiDAR floor scanning for multi-floor indoor corridors in Block 34 and Block 36.
 - [ ] Differential GPS coordinates for pending facilities (`BH-7`, `BH-8`, `GH-5`, `GH-6`).
 - [ ] Self-hosted PMTiles offline vector tile server integration for full visual map rendering when disconnected from internet.
+
+## 10. Valhalla Export and Routing Boundaries
+
+- `npm run export:valhalla` exports `src/data/campusRoadNetwork.json` as sorted OSM XML at `build/valhalla/campus-network.osm`.
+- The export preserves all 323 input segments and their stored `componentId` values. It does not merge components by proximity or create connector segments. The source records seven components: 317 segments in component 1 and six segments across components 2 through 7.
+- Only `verified_accessible` becomes `wheelchair=yes`; `inaccessible` becomes `wheelchair=no`; `unverified` remains explicitly unverified and is not promoted to accessible.
+- `npm run build:valhalla-tiles` requires a regional source PBF, `osmium-tool`, a Valhalla config, and `valhalla_build_tiles`. The resulting Valhalla graph is an external routing dataset, not a replacement for the verified campus graph.
+- Valhalla routes may use OSM-derived pedestrian, bicycle, or automobile paths, but the app does not certify their campus access, closure state, private-road permissions, or wheelchair accessibility. Valhalla routes use `isVerifiedRoute: false`.
+- Blocks 26 and 27 retain the existing shared complex coordinate `31.25350, 75.70250`. Their individual entrance coordinates remain unverified; the export does not manufacture separate entrances.

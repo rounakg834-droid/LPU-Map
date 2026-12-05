@@ -1,0 +1,34 @@
+services:
+  osmium:
+    build:
+      context: .
+      dockerfile: Dockerfile.osmium
+    profiles: [tools]
+    volumes:
+      - ./src/data/lpu_osm_raw.xml:/input/lpu-campus.osm:ro
+      - ./build/valhalla:/output
+
+  valhalla:
+    image: ghcr.io/valhalla/valhalla-scripted@sha256:dc1af2bbb61dbc9b8fda66a10cd32eaa85cbf473d19506ff73c542053c479fbc
+    ports:
+      - "127.0.0.1:8002:8002"
+    volumes:
+      - ./build/valhalla:/custom_files
+    environment:
+      server_threads: "2"
+      serve_tiles: "True"
+      build_admins: "True"
+      build_time_zones: "False"
+      build_elevation: "False"
+      build_transit: "False"
+      build_tar: "True"
+      use_default_speeds_config: "False"
+      tileset_name: lpu-campus
+      update_existing_config: "True"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8002/status >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+    restart: unless-stopped

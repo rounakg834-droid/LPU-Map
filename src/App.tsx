@@ -26,6 +26,7 @@ import { OfflineBanner } from './components/common/OfflineBanner';
 import { NavigationTurnCard } from './components/navigation/NavigationTurnCard';
 import { NavigationBottomBar } from './components/navigation/NavigationBottomBar';
 import { NavigationStepsModal } from './components/navigation/NavigationStepsModal';
+import { DirectionsPreviewCard } from './components/navigation/DirectionsPreviewCard';
 import { ErrorNotice } from './components/common/ErrorNotice';
 import { Toast, ToastProps } from './components/common/Toast';
 import { useGeolocation } from './hooks/useGeolocation';
@@ -35,6 +36,7 @@ import { CAMPUS_LOCATIONS } from './data/locations';
 import { CampusLocation, LocationCategory } from './types/location';
 import { NavigationMode, RoutePlan } from './types/navigation';
 import { routingService } from './services/routingService';
+import { voiceNavigationService } from './services/voiceNavigationService';
 import { eventService } from './services/eventService';
 import { locationSharingService } from './services/locationSharingService';
 import { roadClosureService } from './services/roadClosureService';
@@ -56,11 +58,21 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
 
   // Navigation states
   const [isNavigating, setIsNavigating] = useState<boolean>(false);
+  const [isPreviewing, setIsPreviewing] = useState<boolean>(false);
+  const [previewDestination, setPreviewDestination] = useState<CampusLocation | null>(null);
+  const [isPreviewLoading, setIsPreviewLoading] = useState<boolean>(false);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [isMuted, setIsMuted] = useState<boolean>(() => voiceNavigationService.getIsMuted());
   const [isNorthUp, setIsNorthUp] = useState<boolean>(false);
   const [hasArrived, setHasArrived] = useState<boolean>(false);
   const [activeRoute, setActiveRoute] = useState<RoutePlan | null>(null);
   const [currentInstructionIndex, setCurrentInstructionIndex] = useState<number>(0);
   const [isStepsModalOpen, setIsStepsModalOpen] = useState<boolean>(false);
+  const [isJourneyStepsExpanded, setIsJourneyStepsExpanded] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 640 : true
+  );
+  const [rerouteStatus, setRerouteStatus] = useState<'idle' | 'rerouting' | 'failed'>('idle');
+  const [rerouteErrorMessage, setRerouteErrorMessage] = useState<string | null>(null);
   const [selectedNavMode, setSelectedNavMode] = useState<NavigationMode>('walking');
   const [campusLocations, setCampusLocations] = useState<CampusLocation[]>(() =>
     locationCorrectionService.applyCorrectionsToLocations(CAMPUS_LOCATIONS)
@@ -261,21 +273,31 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   const handleSelectLocation = useCallback(
     (loc: CampusLocation) => {
       if (isNavigating) return; // Do not switch place details during active navigation
+      if (isPreviewing) {
+        setIsPreviewing(false);
+        setPreviewDestination(null);
+        setActiveRoute(null);
+      }
       setSelectedLocation(loc);
       setSelectedEvent(null);
       setIsFollowing(false);
     },
-    [isNavigating, setIsFollowing]
+    [isNavigating, isPreviewing, setIsFollowing]
   );
 
   const handleSelectEvent = useCallback(
     (event: PublicCampusEvent) => {
       if (isNavigating) return;
+      if (isPreviewing) {
+        setIsPreviewing(false);
+        setPreviewDestination(null);
+        setActiveRoute(null);
+      }
       setSelectedEvent(event);
       setSelectedLocation(null);
       setIsFollowing(false);
     },
-    [isNavigating, setIsFollowing]
+    [isNavigating, isPreviewing, setIsFollowing]
   );
 
   const handleOpenAddEventFromLocation = useCallback((locId: string) => {
@@ -303,6 +325,8 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     ? { lat: position.coords.latitude, lng: position.coords.longitude }
     : null;
 
+  const activeRoutingEngine: 'valhalla' | 'google' = mapMode === 'google' ? 'google' : 'valhalla';
+
   // Handle 2D / 3D / Google Map Mode Transition
   const handleToggleMapMode = useCallback(
     (newMode: MapDisplayMode) => {
@@ -311,51 +335,195 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         return;
       }
       setMapMode(newMode);
+      const nextEngine: 'valhalla' | 'google' = newMode === 'google' ? 'google' : 'valhalla';
+
+      if (isPreviewing && previewDestination) {
+        if (!userCoords) startTracking();
+        setIsPreviewLoading(true);
+        const previewOrigin = userCoords;
+        routingService
+          .calculateRoute(previewOrigin, previewDestination, selectedNavMode, nextEngine)
+          .then((plan) => setActiveRoute(plan))
+          .finally(() => setIsPreviewLoading(false));
+      }
+
       if (newMode === 'google') {
-        showToast('🌐 Google Maps Platform: Official roads, labels & Places API', 'info');
+        showToast('🌐 Google Maps Platform: Official roads, labels & Compute Routes API', 'info');
       } else {
-        showToast('🗺️ 2D Geographic Base: Clean roads, walkways, boundary & verified locations', 'info');
+        showToast('🗺️ MapLibre + OpenStreetMap: Valhalla road routing with verified campus fallback', 'info');
       }
     },
-    [showToast]
+    [showToast, isPreviewing, previewDestination, userCoords, selectedNavMode, startTracking]
   );
 
-  // Start live GPS navigation along calculated route
+  // Start live GPS navigation along calculated route (State B: Active Navigation)
   const handleStartNavigation = useCallback(
     (plan: RoutePlan) => {
       setActiveRoute(plan);
       setCurrentInstructionIndex(0);
+      setIsJourneyStepsExpanded(typeof window !== 'undefined' ? window.innerWidth >= 640 : true);
+      setIsStepsModalOpen(false);
+      setRerouteStatus('idle');
+      setRerouteErrorMessage(null);
       setIsNavigating(true);
+      setIsPreviewing(false);
+      setPreviewDestination(null);
+      setIsPaused(false);
       setHasArrived(Boolean(plan.isAlreadyAtDestination));
       setSelectedLocation(null);
       setSelectedEvent(null);
       setIsFollowing(true);
       setIsNorthUp(false);
       startTracking();
+      void requestOrientationPermission();
       // Ensure clean 2D navigation mode while 3D base is paused
       if (mapMode === '3d') {
         setMapMode('2d');
       }
+      // Spoken departure guidance
+      voiceNavigationService.resetNavigationState();
+      voiceNavigationService.announceDeparture(plan.instructions?.[0]);
+
       showToast(
         plan.isAlreadyAtDestination
-          ? `You are already at ${plan.destination.shortName || plan.destination.name} entrance!`
+          ? `You are already at ${plan.destination.shortName || plan.destination.name}!`
           : `Navigation started to ${plan.destination.shortName || plan.destination.name}`,
         'success'
       );
     },
-    [startTracking, showToast, setIsFollowing, mapMode]
+    [startTracking, requestOrientationPermission, showToast, setIsFollowing, mapMode]
   );
 
   // Stop active navigation
   const handleStopNavigation = useCallback(() => {
     setIsNavigating(false);
+    setIsPreviewing(false);
+    setPreviewDestination(null);
     setIsNavigatingToFriend(false);
     setHasArrived(false);
     setActiveRoute(null);
     setIsStepsModalOpen(false);
+    setIsJourneyStepsExpanded(typeof window !== 'undefined' ? window.innerWidth >= 640 : true);
+    setRerouteStatus('idle');
+    setRerouteErrorMessage(null);
     setCurrentInstructionIndex(0);
     setIsNorthUp(false);
+    setIsPaused(false);
+    voiceNavigationService.resetNavigationState();
+    voiceNavigationService.stop();
     showToast('Navigation ended', 'info');
+  }, [showToast]);
+
+  // Handle opening directions preview (State A: Directions Preview)
+  const handleGetDirections = useCallback(
+    async (dest: CampusLocation, mode: NavigationMode = selectedNavMode) => {
+      setSelectedLocation(null);
+      setSelectedEvent(null);
+      setPreviewDestination(dest);
+      setIsPreviewing(true);
+      setIsNavigating(false);
+      setIsPreviewLoading(true);
+
+      if (!userCoords && (geoStatus === 'idle' || geoStatus === 'prompt')) {
+        startTracking();
+      }
+
+      const origin = userCoords;
+
+      try {
+        const plan = await routingService.calculateRoute(origin, dest, mode, activeRoutingEngine);
+        setActiveRoute(plan);
+        if (plan.status === 'unavailable' || plan.status === 'error') {
+          showToast(
+            plan.unreachableReason || 'No connected route found for this travel mode.',
+            plan.status === 'error' ? 'error' : 'warning'
+          );
+        }
+      } catch (err: any) {
+        showToast(err?.message || 'Failed to calculate directions preview', 'error');
+      } finally {
+        setIsPreviewLoading(false);
+      }
+    },
+    [userCoords, selectedNavMode, activeRoutingEngine, geoStatus, startTracking, showToast]
+  );
+
+  // Handle switching transit mode in Directions Preview
+  const handlePreviewModeChange = useCallback(
+    async (newMode: NavigationMode) => {
+      setSelectedNavMode(newMode);
+      if (!previewDestination) return;
+
+      setIsPreviewLoading(true);
+      const origin = userCoords;
+
+      try {
+        const plan = await routingService.calculateRoute(
+          origin,
+          previewDestination,
+          newMode,
+          activeRoutingEngine
+        );
+        setActiveRoute(plan);
+        if (plan.status === 'unavailable' || plan.status === 'error') {
+          showToast(
+            plan.unreachableReason || 'No connected route found for this mode.',
+            plan.status === 'error' ? 'error' : 'warning'
+          );
+        }
+      } catch (err: any) {
+        showToast(err?.message || 'Failed to calculate route for new mode', 'error');
+      } finally {
+        setIsPreviewLoading(false);
+      }
+    },
+    [previewDestination, userCoords, activeRoutingEngine, showToast]
+  );
+
+  // Recalculate after live GPS becomes available for either external routing engine.
+  useEffect(() => {
+    if (
+      isPreviewing &&
+      previewDestination &&
+      (activeRoutingEngine === 'google' || activeRoutingEngine === 'valhalla') &&
+      userCoords &&
+      activeRoute?.requiresGpsPermission
+    ) {
+      setIsPreviewLoading(true);
+      routingService
+        .calculateRoute(userCoords, previewDestination, selectedNavMode, activeRoutingEngine)
+        .then((plan) => {
+          setActiveRoute(plan);
+        })
+        .finally(() => {
+          setIsPreviewLoading(false);
+        });
+    }
+  }, [isPreviewing, previewDestination, activeRoutingEngine, userCoords, activeRoute?.requiresGpsPermission, selectedNavMode]);
+
+  // Close directions preview
+  const handleClosePreview = useCallback(() => {
+    setIsPreviewing(false);
+    setPreviewDestination(null);
+    setActiveRoute(null);
+    setIsPreviewLoading(false);
+  }, []);
+
+  // Pause / Resume Navigation
+  const handleTogglePause = useCallback(() => {
+    setIsPaused((prev) => {
+      const next = !prev;
+      voiceNavigationService.setPaused(next);
+      showToast(next ? 'Navigation paused' : 'Navigation resumed', 'info');
+      return next;
+    });
+  }, [showToast]);
+
+  // Mute / Unmute Voice Guidance
+  const handleToggleMute = useCallback(() => {
+    const nextMuted = voiceNavigationService.toggleMute();
+    setIsMuted(nextMuted);
+    showToast(nextMuted ? 'Voice guidance muted' : 'Voice guidance active', 'info');
   }, [showToast]);
 
   // Meet My Friend: Navigate Toward Friend
@@ -387,7 +555,8 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         const plan = await routingService.calculateRoute(
           { lat: position.coords.latitude, lng: position.coords.longitude },
           friendDest,
-          mode
+          mode,
+          activeRoutingEngine
         );
         if (plan.status === 'available') {
           handleStartNavigation(plan);
@@ -399,7 +568,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         showToast(e?.message || 'Failed to calculate route to friend', 'error');
       }
     },
-    [position, startTracking, handleStartNavigation, showToast]
+    [position, startTracking, handleStartNavigation, showToast, activeRoutingEngine]
   );
 
   // Dynamic Route Recalculation as Friend Moves in "Meet My Friend" Mode
@@ -430,14 +599,15 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       .calculateRoute(
         { lat: position.coords.latitude, lng: position.coords.longitude },
         friendDest,
-        selectedNavMode
+        selectedNavMode,
+        activeRoutingEngine
       )
       .then((plan) => {
         if (plan.status === 'available') {
           setActiveRoute(plan);
         }
       });
-  }, [friendShare?.coords?.lat, friendShare?.coords?.lng, isNavigatingToFriend, position, isNavigating, selectedNavMode]);
+  }, [friendShare?.coords?.lat, friendShare?.coords?.lng, isNavigatingToFriend, position, isNavigating, selectedNavMode, activeRoutingEngine]);
 
   // Handle friend stopping share while recipient is navigating toward them
   useEffect(() => {
@@ -475,7 +645,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         lng: position.coords.longitude,
       };
       routingService
-        .calculateRoute(userCoord, activeRoute.destination, activeRoute.mode)
+        .calculateRoute(userCoord, activeRoute.destination, activeRoute.mode, activeRoutingEngine)
         .then((newPlan) => {
           if (newPlan.status === 'available') {
             setActiveRoute(newPlan);
@@ -486,7 +656,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           }
         });
     }
-  }, [position, activeRoute?.isFallbackOrigin, isNavigating, showToast]);
+  }, [position, activeRoute?.isFallbackOrigin, isNavigating, activeRoutingEngine, showToast]);
 
   // Off-route dynamic recalculation (>35m deviation from active polyline)
   const lastRecalculationTime = useRef<number>(0);
@@ -508,26 +678,44 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       navigationRouteDetails?.isOffRoute ??
       routingService.getDistanceFromRoute(userCoord, activeRoute.pathCoordinates) > 35;
 
-    // If user is > 35 meters away from active path polyline within campus, recalculate
-    if (isOffRoute && routingService.isWithinCampus(userCoord)) {
+    // If user is > 35 meters away from active path polyline, recalculate using active routing engine
+    if (isOffRoute && (activeRoutingEngine !== 'valhalla' || routingService.isWithinCampus(userCoord) || activeRoute.sourceEngine === 'valhalla')) {
       isRecalculating.current = true;
       lastRecalculationTime.current = now;
+      setRerouteStatus('rerouting');
+      setRerouteErrorMessage(null);
       showToast('Off active route. Recalculating path...', 'info');
+      voiceNavigationService.announceRerouting();
 
       routingService
-        .calculateRoute(userCoord, activeRoute.destination, activeRoute.mode)
+        .calculateRoute(userCoord, activeRoute.destination, activeRoute.mode, activeRoutingEngine)
         .then((newPlan) => {
           if (newPlan.status === 'available') {
             setActiveRoute(newPlan);
             setCurrentInstructionIndex(0);
+            setRerouteStatus('idle');
+            setRerouteErrorMessage(null);
             showToast('Route updated from your location', 'success');
+          } else {
+            const failMsg =
+              newPlan.unreachableReason ||
+              'Unable to recalculate a verified road route from your current position.';
+            setRerouteStatus('failed');
+            setRerouteErrorMessage(failMsg);
+            showToast(failMsg, 'warning');
           }
+        })
+        .catch(() => {
+          const errMsg = 'Route recalculation failed. Please check connectivity or return to the highlighted road.';
+          setRerouteStatus('failed');
+          setRerouteErrorMessage(errMsg);
+          showToast(errMsg, 'warning');
         })
         .finally(() => {
           isRecalculating.current = false;
         });
     }
-  }, [isNavigating, activeRoute, position, navigationRouteDetails?.isOffRoute, showToast]);
+  }, [isNavigating, activeRoute, position, navigationRouteDetails?.isOffRoute, activeRoutingEngine, showToast]);
 
   // Accuracy-aware arrival detection at destination entrance (Requirement 10)
   useEffect(() => {
@@ -535,6 +723,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
 
     if (activeRoute.isAlreadyAtDestination) {
       setHasArrived(true);
+      voiceNavigationService.announceArrival(activeRoute.destination.shortName || activeRoute.destination.name);
       return;
     }
 
@@ -554,12 +743,34 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
 
     if (distToTarget <= arrivalThreshold) {
       setHasArrived(true);
+      const destName = activeRoute.destination.shortName || activeRoute.destination.name;
+      voiceNavigationService.announceArrival(destName);
       showToast(
-        `You Have Arrived at ${activeRoute.destination.shortName || activeRoute.destination.name}!`,
+        `You Have Arrived at ${destName}!`,
         'success'
       );
     }
   }, [isNavigating, activeRoute, position, hasArrived, showToast]);
+
+  // Spoken Turn-by-Turn Guidance synchronized with active step
+  useEffect(() => {
+    if (isNavigating && !isPaused && !hasArrived && activeRoute && activeRoute.instructions.length > 0) {
+      const currentInst = activeRoute.instructions[currentInstructionIndex];
+      const nextInst = activeRoute.instructions[currentInstructionIndex + 1] || null;
+      const distToTurn =
+        navigationRouteDetails?.distanceToNextManeuver ?? currentInst?.distanceMeters ?? 50;
+      if (currentInst) {
+        voiceNavigationService.announceActiveStep(currentInst, nextInst, distToTurn);
+      }
+    }
+  }, [
+    isNavigating,
+    isPaused,
+    hasArrived,
+    activeRoute,
+    currentInstructionIndex,
+    navigationRouteDetails?.distanceToNextManeuver,
+  ]);
 
   // Real-time remaining metrics along actual route geometry
   const remainingDistanceMeters = useMemo(() => {
@@ -602,8 +813,13 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   // Emergency: Navigate to Hospital
   const handleNavigateToHospital = useCallback(
     async (hospitalLoc: CampusLocation) => {
+      if (!userCoords) {
+        startTracking();
+        showToast('Enable live location to calculate an emergency route.', 'warning');
+        return;
+      }
       try {
-        const plan = await routingService.calculateRoute(userCoords, hospitalLoc, 'walking');
+        const plan = await routingService.calculateRoute(userCoords, hospitalLoc, 'walking', activeRoutingEngine);
         if (plan.status === 'available') {
           handleStartNavigation(plan);
         } else {
@@ -613,7 +829,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         showToast(err?.message || 'Failed to route to UniHospital', 'error');
       }
     },
-    [userCoords, handleStartNavigation, showToast]
+    [userCoords, activeRoutingEngine, startTracking, handleStartNavigation, showToast]
   );
 
   return (
@@ -629,6 +845,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           selectedCategory={selectedCategory}
           activeRoute={activeRoute}
           isNavigating={isNavigating}
+          isPreviewing={isPreviewing}
           isFollowing={isFollowing}
           onSetIsFollowing={setIsFollowing}
           isNorthUp={isNorthUp}
@@ -684,10 +901,13 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           onUserInteracted={handleUserInteracted}
           onRecenterGps={handleRecenterGps}
           heading={heading}
+          roadBearing={navigationRouteDetails?.roadBearing}
           onRequestOrientationPermission={requestOrientationPermission}
           selectedCategory={selectedCategory}
           activeRoute={activeRoute}
           isNavigating={isNavigating}
+          isPreviewing={isPreviewing}
+          isNorthUp={isNorthUp}
           events={events}
           selectedEvent={selectedEvent}
           onSelectEvent={handleSelectEvent}
@@ -705,8 +925,8 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         />
       )}
 
-      {/* Floating 2D / 3D Mode Selector Pill (Hidden during active Navigation) */}
-      {!isNavigating && (
+      {/* Floating 2D / 3D Mode Selector Pill (Hidden during active Navigation or Preview) */}
+      {!isNavigating && !isPreviewing && (
         <div className="fixed top-28 left-3 sm:left-6 z-20 pointer-events-auto">
           <MapModeToggle
             mode={mapMode}
@@ -753,8 +973,8 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         onOpenGoogleConfig={() => setIsGoogleConfigOpen(true)}
       />
 
-      {/* Floating Search Bar (hidden during active turn-by-turn navigation) */}
-      {!isNavigating && (
+      {/* Floating Search Bar (hidden during active turn-by-turn navigation or preview) */}
+      {!isNavigating && !isPreviewing && (
         <SearchBar
           onSelectLocation={handleSelectLocation}
           onOpenSavedModal={() => setIsSavedModalOpen(true)}
@@ -766,7 +986,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       )}
 
       {/* GPS Error & Insecure Context Notice Banner */}
-      {!isNavigating && (
+      {!isNavigating && !isPreviewing && (
         <div className="fixed top-28 inset-x-0 z-30 pointer-events-auto flex flex-col items-center">
           <div className="w-full max-w-lg">
             <ErrorNotice
@@ -779,10 +999,31 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         </div>
       )}
 
+      {/* State A: Directions Preview Card (Google Maps Style Preview & Transit Switcher) */}
+      {isPreviewing && previewDestination && (
+        <DirectionsPreviewCard
+          destination={previewDestination}
+          routePlan={activeRoute}
+          isLoading={isPreviewLoading}
+          selectedMode={selectedNavMode}
+          onSelectMode={handlePreviewModeChange}
+          onStartNavigation={handleStartNavigation}
+          onClose={handleClosePreview}
+          originLabel={
+            position
+              ? 'Your Live GPS Location'
+              : activeRoutingEngine === 'google'
+              ? 'GPS Permission Required'
+              : 'Campus Main Gate (Fallback)'
+          }
+          onRetryGps={startTracking}
+        />
+      )}
+
       {/* Accuracy-Aware Arrival Dialog / Card (Requirement 10) */}
       {isNavigating && hasArrived && activeRoute && (
-        <div className="fixed top-20 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[400px] z-50 pointer-events-auto animate-in slide-in-from-top-4 duration-300">
-          <div className="p-4 sm:p-5 rounded-3xl bg-slate-900/98 backdrop-blur-xl border border-emerald-500/50 shadow-2xl text-white space-y-3">
+        <div className="fixed top-3 sm:top-6 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[420px] z-50 pointer-events-auto animate-in slide-in-from-top-4 duration-300">
+          <div className="p-4 sm:p-5 rounded-3xl bg-slate-900/98 backdrop-blur-xl border border-emerald-500/50 shadow-2xl text-white space-y-3.5">
             <div className="flex items-start gap-3.5">
               <div className="w-12 h-12 rounded-2xl bg-emerald-500 text-slate-950 flex items-center justify-center flex-shrink-0 shadow-lg shadow-emerald-500/30">
                 <Check className="w-6 h-6 stroke-[3]" />
@@ -792,40 +1033,73 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                   Destination Reached
                 </div>
-                <h3 className="text-lg font-black text-white mt-1">
+                <h3 className="text-lg font-black text-white mt-1 truncate">
                   You Have Arrived
                 </h3>
-                <p className="text-xs text-slate-300 font-medium">
-                  At {activeRoute.destination.shortName || activeRoute.destination.name} Entrance Gate
+                <p className="text-xs text-slate-300 font-medium truncate">
+                  {activeRoute.destination.isEntranceConfirmed
+                    ? `Arrived at ${activeRoute.destination.shortName || activeRoute.destination.name} entrance`
+                    : `Arrived at ${activeRoute.destination.shortName || activeRoute.destination.name}`}
                 </p>
               </div>
             </div>
 
-            <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700/80 text-[11px] text-slate-300 flex items-center justify-between">
-              <span>GPS Confidence: Accuracy-aware</span>
-              <span className="font-mono text-emerald-400 font-bold">
-                ±{Math.round(position?.coords.accuracy || 12)}m accuracy
-              </span>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700/80">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Route</p>
+                <p className="text-xs font-bold text-white mt-0.5">
+                  {activeRoute.distanceMeters >= 1000
+                    ? `${(activeRoute.distanceMeters / 1000).toFixed(1)} km`
+                    : `${Math.round(activeRoute.distanceMeters)} m`}
+                </p>
+              </div>
+              <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700/80">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Steps</p>
+                <p className="text-xs font-bold text-white mt-0.5">
+                  {activeRoute.instructions.length} completed
+                </p>
+              </div>
+              <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700/80">
+                <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">GPS</p>
+                <p className="text-xs font-mono text-emerald-400 font-bold mt-0.5">
+                  ±{Math.round(position?.coords.accuracy || 12)}m
+                </p>
+              </div>
             </div>
 
-            <button
-              onClick={handleStopNavigation}
-              className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-xs shadow-lg transition active:scale-95 flex items-center justify-center gap-2"
-            >
-              <span>Finish Navigation</span>
-            </button>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                onClick={() => setIsStepsModalOpen(true)}
+                className="sm:flex-1 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-xs border border-slate-700 transition flex items-center justify-center"
+              >
+                Review Steps
+              </button>
+              <button
+                type="button"
+                onClick={handleStopNavigation}
+                className="sm:flex-1 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-xs shadow-lg transition active:scale-95 flex items-center justify-center gap-2"
+              >
+                <span>Finish Navigation</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {/* Active Navigation: Top Turn-by-Turn Maneuver Card */}
-      {isNavigating && activeRoute && (
+      {isNavigating && !hasArrived && activeRoute && (
         <NavigationTurnCard
           currentInstruction={activeRoute.instructions[currentInstructionIndex] || null}
           nextInstruction={activeRoute.instructions[currentInstructionIndex + 1] || null}
           totalDistanceMeters={remainingDistanceMeters}
           destinationName={activeRoute.destination.shortName || activeRoute.destination.name}
           distanceToNextManeuver={navigationRouteDetails?.distanceToNextManeuver}
+          instructions={activeRoute.instructions}
+          currentStepIndex={currentInstructionIndex}
+          stepRemainingDistances={navigationRouteDetails?.stepRemainingDistances}
+          isStepsExpanded={isJourneyStepsExpanded}
+          onToggleStepsExpanded={() => setIsJourneyStepsExpanded((prev) => !prev)}
         />
       )}
 
@@ -843,6 +1117,43 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           isListOpen={isStepsModalOpen}
           isNorthUp={isNorthUp}
           onToggleNorthUp={() => setIsNorthUp(!isNorthUp)}
+          isPaused={isPaused}
+          onTogglePause={handleTogglePause}
+          isMuted={isMuted}
+          onToggleMute={handleToggleMute}
+          navigationStatusLabel={
+            geoStatus === 'denied' || geoStatus === 'insecure_context'
+              ? 'GPS Permission Needed'
+              : geoStatus === 'unavailable' || geoStatus === 'timeout'
+              ? 'GPS Signal Lost'
+              : rerouteStatus === 'rerouting'
+              ? 'Recalculating Route...'
+              : rerouteStatus === 'failed'
+              ? 'Recalculation Failed'
+              : isPaused
+              ? 'Navigation Paused'
+              : !position
+              ? 'Acquiring GPS...'
+              : geoWarning
+              ? 'Weak GPS Signal'
+              : 'Live GPS Active'
+          }
+          navigationStatusTone={
+            geoStatus === 'denied' ||
+            geoStatus === 'insecure_context' ||
+            rerouteStatus === 'failed'
+              ? 'error'
+              : geoStatus === 'unavailable' ||
+                geoStatus === 'timeout' ||
+                isPaused ||
+                Boolean(geoWarning)
+              ? 'warning'
+              : rerouteStatus === 'rerouting' || !position
+              ? 'info'
+              : 'active'
+          }
+          alertMessage={geoError || rerouteErrorMessage || geoWarning}
+          onRetryGps={geoStatus !== 'granted' ? startTracking : undefined}
         />
       )}
 
@@ -853,11 +1164,13 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           onClose={() => setIsStepsModalOpen(false)}
           instructions={activeRoute.instructions}
           destinationName={activeRoute.destination.shortName || activeRoute.destination.name}
+          currentStepIndex={currentInstructionIndex}
+          stepRemainingDistances={navigationRouteDetails?.stepRemainingDistances}
         />
       )}
 
       {/* Bottom Sheet for Selected Campus Place Details */}
-      {!isNavigating && selectedLocation && (
+      {!isNavigating && !isPreviewing && selectedLocation && (
         <PlaceDetailsSheet
           location={selectedLocation}
           isSaved={isSaved(selectedLocation.id)}
@@ -865,15 +1178,16 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           onClose={() => setSelectedLocation(null)}
           userCoords={userCoords}
           onShowToast={showToast}
+          onGetDirections={handleGetDirections}
           onStartNavigation={handleStartNavigation}
           onRequestGps={startTracking}
           onAddEvent={handleOpenAddEventFromLocation}
-          preferEngine={mapMode === 'google' ? 'google' : 'campus'}
+          preferEngine={activeRoutingEngine}
         />
       )}
 
       {/* Bottom Sheet for Selected Campus Event Details */}
-      {!isNavigating && selectedEvent && (
+      {!isNavigating && !isPreviewing && selectedEvent && (
         <EventDetailsSheet
           event={selectedEvent}
           onClose={() => setSelectedEvent(null)}
@@ -886,7 +1200,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       )}
 
       {/* Friend Details Sheet (Meet My Friend - Phase 7) */}
-      {!isNavigating && friendShare && isFriendSheetOpen && (
+      {!isNavigating && !isPreviewing && friendShare && isFriendSheetOpen && (
         <FriendDetailsSheet
           friendShare={friendShare}
           onClose={() => setIsFriendSheetOpen(false)}
@@ -943,7 +1257,8 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
             const plan = await routingService.calculateRoute(
               qrScannedLocation.coordinates,
               dest,
-              'walking'
+              'walking',
+              activeRoutingEngine
             );
             if (plan.status === 'available') {
               handleStartNavigation(plan);

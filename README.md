@@ -30,7 +30,7 @@ Inspired by Google Maps' mobile interface, the LPU Smart Campus Navigator delive
   - 3D route polyline rendering with glowing halo and live GPS avatar in 3D.
   - Graceful WebGL capability check falling back to 2D Leaflet mode on unsupported devices.
 - **Mobile-First Full Viewport (100dvh)**: Fills the entire screen dynamically with safe-area insets (`env(safe-area-inset-top)` / `env(safe-area-inset-bottom)`) for modern iPhone notches and Android dynamic islands.
-- **Real OpenStreetMap Campus Map**: Interactive Leaflet map centered at LPU (`31.25492, 75.70462`) with strict campus bounding restrictions, smooth touch gestures, pinch-to-zoom, and proper OSM attribution.
+- **OpenStreetMap Campus Map**: Interactive MapLibre map centered at LPU (`31.25492, 75.70462`) with OpenFreeMap vector basemap, local OSM buildings/highways, campus bounds, and OSM attribution.
 - **WhatsApp Live Location Sharing (Phase 5)**:
   - Generate secure, unguessable capability tracking links (`?share=lpu_loc_...`).
   - Choose auto-expiry duration: **15 minutes**, **1 hour**, or **8 hours**.
@@ -84,7 +84,7 @@ Inspired by Google Maps' mobile interface, the LPU Smart Campus Navigator delive
 - **Classroom Finder (Phase 3)**: Search classrooms (e.g., `34-405`, `36-201`, `38-101`, `25-101`) to automatically identify the Block, Floor, Room type, verified ground entrance, and factual indoor guidance notes.
 - **Building Photography & Infrastructure (Phase 3)**: Authentic photographs with full attribution metadata (Main Gate 1, Wikimedia Commons CC BY-SA 4.0), polished "Photo Pending" states for facilities awaiting on-ground field photography (no fake stock photos), and verified floor/elevator/restroom infrastructure data.
 - **Smart Campus Search**: Supports building numbers, room numbers, hostels, departments (CSE, Mechanical, MBA, etc.), facilities (ATMs, food, gym, hospital), and campus aliases with rich suggestion badges.
-- **Verified Campus Path Network Graph (Phase 2)**: 30 intersection/entrance nodes and 56 directed edges mapped strictly from OpenStreetMap pathways and campus ground plans (`src/data/campusRouteGraph.ts`).
+- **Campus Road Network Graph**: 242 nodes and 323 road segments from `src/data/campusRoadNetwork.json`, with seven stored connected components. Disconnected components remain separate unless their physical connection is verified and added to the source dataset.
 - **4 Travel Modes with Route Permissibility (Phase 2)**:
   - **Walking**: Pedestrian boulevards, corridors, plazas, and pathways.
   - **Bike**: Wide paved avenues and peripheral cycle corridors.
@@ -105,11 +105,12 @@ Inspired by Google Maps' mobile interface, the LPU Smart Campus Navigator delive
 | Layer | Technology |
 |---|---|
 | **Framework** | React 18 + Vite + TypeScript 5 |
-| **Map Rendering** | Leaflet 1.9 + React-Leaflet 4.2 |
+| **Map Rendering** | MapLibre GL JS 6 + OpenFreeMap Liberty and local OSM overlays |
 | **Styling** | Tailwind CSS 3.4 (with dynamic viewport height `100dvh` & safe-area insets) |
 | **Real-Time Backend** | Firebase v13 (Firestore & Auth) + BroadcastChannel multi-tab sync fallback |
 | **Icons** | Lucide React |
-| **Geographic Base** | OpenStreetMap (OSM) Standard Tile Provider |
+| **Geographic Base** | OpenStreetMap data and OpenFreeMap vector tiles |
+| **Routing** | Valhalla OSM routes in MapLibre mode; verified campus graph fallback; separate Google Routes mode |
 | **Local Persistence** | Typed `localStorage` wrapper with graceful fallbacks |
 
 ---
@@ -136,6 +137,44 @@ Open your browser at `http://localhost:5173`.
 npm run build
 ```
 The optimized bundle will be generated in `dist/`.
+
+### Valhalla Routing Setup
+
+MapLibre mode uses the existing Valhalla service for walking, bike, and car routes. If Valhalla cannot return a route, the verified campus graph is used only as a labelled fallback. Wheelchair routes always use that graph. Google mode continues to use its own map and Google Routes backend; it is not routed through Valhalla.
+
+The local Valhalla graph is built from the checked-in `src/data/lpu_osm_raw.xml` OpenStreetMap extract. Its header bounds are `75.698,31.248,75.710,31.260`; the latest object timestamp is `2026-11-14`. The Dockerized Osmium step validates and converts that source to an ignored local PBF; it does not merge the separately audited campus graph or add connections. The extract contains 153 OSM highway ways, and complete ways may extend outside the nominal bounds. Review freshness and coverage before production use. OSM data is © OpenStreetMap contributors and subject to the ODbL.
+
+#### Local Development (Windows PowerShell)
+
+1. Install Node.js 18+, npm, and Docker Desktop with Docker Compose. Install project dependencies once:
+  ```powershell
+  npm.cmd install
+  ```
+2. Build the PBF and start Valhalla (first run builds the graph tiles and can take several minutes):
+  ```powershell
+  npm.cmd run build:valhalla-tiles
+  ```
+  This runs `prepare:valhalla` and starts the digest-pinned Valhalla container. The generated PBF, config, and tiles are stored under ignored `build/valhalla/`.
+3. Ensure the backend environment has `VALHALLA_BASE_URL=http://localhost:8002` (already shown in `.env.example`), then start Vite:
+  ```powershell
+  npm.cmd run dev
+  ```
+  Open `http://localhost:5173`. Check Valhalla with `Invoke-RestMethod http://localhost:8002/status` and the app proxy with `Invoke-RestMethod http://localhost:5173/api/valhalla/health`.
+4. Stop the routing container when finished:
+  ```powershell
+  npm.cmd run stop:valhalla
+  ```
+
+For separate startup, run `npm.cmd run prepare:valhalla` followed by `npm.cmd run start:valhalla`. `npm.cmd run proxy` starts the standalone Node backend instead of using Vite's development middleware.
+
+#### Production Requirements
+
+- Build Valhalla tiles from a reviewed, current OSM PBF covering LPU and the desired approach roads; retain the data source date, license/attribution, and reproducible tile-build configuration. Persist the tile directory across restarts.
+- Run Valhalla on a private network accessible only to the backend. Set server-side `VALHALLA_BASE_URL` to that internal service and `VALHALLA_TIMEOUT_MS` as appropriate. Do not expose port 8002 publicly.
+- Set `VITE_BACKEND_API_URL` at frontend build time to the HTTPS backend proxy and restrict backend `ALLOWED_ORIGIN` to the deployed frontend origin. Google credentials remain server-side and are independent of Valhalla.
+- Monitor graph freshness, memory, CPU, and proxy health. The local Compose service binds only to `127.0.0.1` and is a development setup, not a production deployment definition.
+
+Valhalla routes are not campus-verified and do not receive the app's live road-closure state. Do not rely on Valhalla for active closure avoidance. The graph fallback applies its existing restrictions and remains the only wheelchair router. Routes are never replaced with straight-line geometry.
 
 ---
 
@@ -172,7 +211,8 @@ lpu-map/
 │   │   ├── campusBounds.ts      # LPU geographic bounds, center, zoom configs
 │   │   ├── locations.ts         # Verified LPU campus points and pending-survey records
 │   │   ├── classrooms.ts        # Verified classroom, laboratory & exam hall registry
-│   │   └── campusRouteGraph.ts  # 30-node, 56-edge campus multimodal routing graph
+│   │   ├── campusRoadNetwork.json # 242 nodes, 323 segments, stored component IDs
+│   │   └── campusRouteGraph.ts  # Runtime graph adapter over campusRoadNetwork.json
 │   ├── pages/
 │   │   └── AdminDashboardPage.tsx # Dedicated /admin full-screen responsive administration console
 │   ├── router/
@@ -183,7 +223,8 @@ lpu-map/
 │   │   ├── geolocation.ts       # Geolocation watcher, accuracy, error handling
 │   │   ├── searchService.ts     # Multi-keyword fuzzy ranking search service
 │   │   ├── storageService.ts    # Student saved places & recent searches
-│   │   ├── routingService.ts    # Dijkstra engine, closures avoidance & multimodal routing
+│   │   ├── routingService.ts    # Campus graph routing, Valhalla fallback & Google mode
+│   │   ├── valhallaService.ts   # Server-proxied Valhalla client adapter
 │   │   ├── authService.ts       # Student device profile & administrator auth
 │   │   ├── eventService.ts      # Real-time event lifecycle, 6h duration validation & privacy sync
 │   │   ├── locationSharingService.ts # WhatsApp live location streaming & token management
@@ -195,7 +236,7 @@ lpu-map/
 │   │   └── useSavedPlaces.ts    # Saved places and bookmarks hook
 │   ├── components/
 │   │   ├── map/
-│   │   │   ├── CampusMap.tsx        # Leaflet 100dvh container & tile setup
+│   │   │   ├── CampusMap.tsx        # MapLibre 2D container, OSM layers, routes & markers
 │   │   │   ├── LocationMarkers.tsx  # Custom SVG category pins & LOD tiers
 │   │   │   ├── EventMarkers.tsx     # Animated live/upcoming event markers
 │   │   │   ├── FriendMarker.tsx     # Moving friend avatar marker with radar ping

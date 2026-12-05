@@ -64,10 +64,13 @@ export interface CampusMapProps {
   onUserInteracted: () => void;
   onRecenterGps: () => void;
   heading: number | null;
+  roadBearing?: number;
   onRequestOrientationPermission: () => void;
   selectedCategory?: LocationCategory | 'all';
   activeRoute?: RoutePlan | null;
   isNavigating?: boolean;
+  isPreviewing?: boolean;
+  isNorthUp?: boolean;
   events?: PublicCampusEvent[];
   selectedEvent?: PublicCampusEvent | null;
   onSelectEvent?: (event: PublicCampusEvent) => void;
@@ -92,9 +95,12 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   onUserInteracted,
   onRecenterGps,
   heading,
+  roadBearing,
   selectedCategory = 'all',
   activeRoute = null,
   isNavigating = false,
+  isPreviewing = false,
+  isNorthUp = false,
   events = [],
   selectedEvent = null,
   onSelectEvent,
@@ -109,7 +115,13 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
   const userMarkerRef = useRef<Marker | null>(null);
   const userMarkerElementRef = useRef<HTMLDivElement | null>(null);
+  const userMarkerModeRef = useRef<boolean | null>(null);
+  const currentArrowBearingRef = useRef<number>(0);
+  const arrowAnimFrameRef = useRef<number | null>(null);
+  const lastGpsFixRef = useRef<{ lat: number; lng: number } | null>(null);
+  const gpsMovementBearingRef = useRef<number | null>(null);
   const destinationMarkerRef = useRef<Marker | null>(null);
+  const roadAccessMarkerRef = useRef<Marker | null>(null);
   const originMarkerRef = useRef<Marker | null>(null);
   const candidateMarkersRef = useRef<Marker[]>([]);
   const eventMarkersRef = useRef<Marker[]>([]);
@@ -197,7 +209,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
             'living_street',
           ],
           layout: {
-            'line-cap': 'round',
+            'line-cap': 'butt',
             'line-join': 'round',
           },
           paint: {
@@ -224,7 +236,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
             'living_street',
           ],
           layout: {
-            'line-cap': 'round',
+            'line-cap': 'butt',
             'line-join': 'round',
           },
           paint: {
@@ -250,7 +262,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
             'living_street',
           ],
           layout: {
-            'line-cap': 'round',
+            'line-cap': 'butt',
             'line-join': 'round',
           },
           paint: {
@@ -364,8 +376,8 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           },
           paint: {
             'line-color': '#1d4ed8',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 5, 17, 9, 19, 12],
-            'line-opacity': 0.6,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 7, 17, 12, 19, 16],
+            'line-opacity': 0.8,
           },
         });
       }
@@ -381,8 +393,36 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           },
           paint: {
             'line-color': '#3b82f6',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 3, 17, 6, 19, 8],
-            'line-opacity': 0.95,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 4.5, 17, 8, 19, 11],
+            'line-opacity': 0.98,
+          },
+        });
+      }
+
+      if (!map.getSource('active-route-approach')) {
+        map.addSource('active-route-approach', {
+          type: 'geojson',
+          data: {
+            type: 'FeatureCollection',
+            features: [],
+          },
+        });
+      }
+
+      if (!map.getLayer('active-route-approach-line')) {
+        map.addLayer({
+          id: 'active-route-approach-line',
+          type: 'line',
+          source: 'active-route-approach',
+          layout: {
+            'line-cap': 'round',
+            'line-join': 'round',
+          },
+          paint: {
+            'line-color': '#d97706',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 2, 17, 3.5, 19, 5],
+            'line-dasharray': [2, 2],
+            'line-opacity': 0.85,
           },
         });
       }
@@ -490,7 +530,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     // 1. LPU Main Gate (31.260692, 75.706754)
     // 2. Sh. Baldevraj Mittal Auditorium (31.258514, 75.707878)
     // 3. Uni Health Center (31.258118, 75.706783)
-    // 4. UniMall (31.25360, 75.70380)
+    // 4. UniMall (31.255779, 75.705485)
     // 5. User-selected location (if not already one of the candidates)
     const candidatesToDisplay: CampusLocation[] = [];
 
@@ -506,9 +546,73 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     const unimall = locations.find((l) => l.id === 'unimall');
     if (unimall && unimall.coordinates) candidatesToDisplay.push(unimall);
 
+    // Block 26 & Block 27 clickable cluster anchored at verified Block 25-28 complex coordinate (31.25350, 75.70250)
+    const block26 = locations.find((l) => l.id === 'block-26');
+    const block27 = locations.find((l) => l.id === 'block-27');
+    const showBlock26 = block26 && (selectedCategory === 'all' || block26.category === selectedCategory || selectedLocation?.id === 'block-26');
+    const showBlock27 = block27 && (selectedCategory === 'all' || block27.category === selectedCategory || selectedLocation?.id === 'block-27');
+
+    if ((showBlock26 || showBlock27) && (block26?.coordinates || block27?.coordinates)) {
+      const anchor = (block26?.coordinates || block27?.coordinates)!;
+      const clusterEl = document.createElement('div');
+      clusterEl.className = 'flex flex-col items-center pointer-events-auto select-none';
+
+      const pillRow = document.createElement('div');
+      pillRow.className = 'flex items-center gap-1 bg-white/95 p-0.5 rounded-full shadow-[0_4px_14px_rgba(0,0,0,0.3)] border border-slate-200';
+
+      if (showBlock26 && block26) {
+        const isSel26 = selectedLocation?.id === 'block-26';
+        const btn26 = document.createElement('button');
+        btn26.type = 'button';
+        btn26.className = `px-2.5 py-1 rounded-full text-[11px] font-sans font-bold text-white transition-transform hover:scale-105 cursor-pointer ${
+          isSel26 ? 'ring-2 ring-blue-300 scale-105' : ''
+        }`;
+        btn26.style.backgroundColor = isSel26 ? '#1d4ed8' : '#2563eb';
+        btn26.textContent = 'Block 26';
+        btn26.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onSelectLocation(block26);
+        });
+        pillRow.appendChild(btn26);
+      }
+
+      if (showBlock27 && block27) {
+        const isSel27 = selectedLocation?.id === 'block-27';
+        const btn27 = document.createElement('button');
+        btn27.type = 'button';
+        btn27.className = `px-2.5 py-1 rounded-full text-[11px] font-sans font-bold text-white transition-transform hover:scale-105 cursor-pointer ${
+          isSel27 ? 'ring-2 ring-indigo-300 scale-105' : ''
+        }`;
+        btn27.style.backgroundColor = isSel27 ? '#4338ca' : '#4f46e5';
+        btn27.textContent = 'Block 27';
+        btn27.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onSelectLocation(block27);
+        });
+        pillRow.appendChild(btn27);
+      }
+
+      const stem = document.createElement('div');
+      stem.className = 'w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] border-t-white -mt-[0.5px]';
+
+      clusterEl.appendChild(pillRow);
+      clusterEl.appendChild(stem);
+
+      const clusterMarker = new maplibregl.Marker({
+        element: clusterEl,
+        anchor: 'bottom',
+      })
+        .setLngLat([anchor.lng, anchor.lat])
+        .addTo(map);
+
+      candidateMarkersRef.current.push(clusterMarker);
+    }
+
     if (
       selectedLocation &&
       selectedLocation.coordinates &&
+      selectedLocation.id !== 'block-26' &&
+      selectedLocation.id !== 'block-27' &&
       !candidatesToDisplay.some((c) => c.id === selectedLocation.id)
     ) {
       if (selectedLocation.id !== 'building-41' || selectedLocation.isEntranceConfirmed) {
@@ -578,59 +682,221 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     });
   }, [locations, selectedLocation, selectedCategory, onSelectLocation]);
 
-  // 3. User GPS Location Marker with Live Heading Beam
+  // 3. User GPS Location Marker (Normal dot when idle; Google Maps directional arrow during active navigation)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !userPosition) {
+      if (arrowAnimFrameRef.current !== null) {
+        cancelAnimationFrame(arrowAnimFrameRef.current);
+        arrowAnimFrameRef.current = null;
+      }
       if (userMarkerRef.current) {
         userMarkerRef.current.remove();
         userMarkerRef.current = null;
       }
+      userMarkerElementRef.current = null;
+      userMarkerModeRef.current = null;
       return;
     }
 
     const userLngLat: [number, number] = [userPosition.coords.longitude, userPosition.coords.latitude];
+    const currentCoord = { lat: userPosition.coords.latitude, lng: userPosition.coords.longitude };
+    const gpsHeading = userPosition.coords.heading;
+    const gpsSpeed = userPosition.coords.speed;
+    const gpsAccuracy = userPosition.coords.accuracy;
+
+    // Derive movement direction from consecutive reliable GPS positions when moved >= 3.5m
+    const prevFix = lastGpsFixRef.current;
+    if (!prevFix) {
+      lastGpsFixRef.current = currentCoord;
+    } else if (gpsAccuracy === null || gpsAccuracy === undefined || gpsAccuracy <= 35) {
+      const toRad = (deg: number) => (deg * Math.PI) / 180;
+      const dLat = toRad(currentCoord.lat - prevFix.lat);
+      const dLng = toRad(currentCoord.lng - prevFix.lng);
+      const lat1 = toRad(prevFix.lat);
+      const lat2 = toRad(currentCoord.lat);
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+      const movedMeters = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+      if (movedMeters >= 3.5) {
+        const y = Math.sin(dLng) * Math.cos(lat2);
+        const x =
+          Math.cos(lat1) * Math.sin(lat2) -
+          Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+        const displacementBearing = (((Math.atan2(y, x) * 180) / Math.PI) % 360 + 360) % 360;
+        gpsMovementBearingRef.current = displacementBearing;
+        lastGpsFixRef.current = currentCoord;
+      }
+    }
+
+    const hasReliableGpsHeading =
+      typeof gpsHeading === 'number' &&
+      Number.isFinite(gpsHeading) &&
+      gpsHeading >= 0 &&
+      gpsHeading <= 360 &&
+      (gpsSpeed === null || gpsSpeed === undefined || gpsSpeed >= 0.4) &&
+      (gpsAccuracy === null || gpsAccuracy === undefined || gpsAccuracy <= 45);
+
+    const movementBearing = hasReliableGpsHeading
+      ? gpsHeading!
+      : gpsMovementBearingRef.current;
+
+    const routeSegmentBearing =
+      typeof roadBearing === 'number' && Number.isFinite(roadBearing)
+        ? ((roadBearing % 360) + 360) % 360
+        : null;
+
+    const compassHeading =
+      heading !== null && Number.isFinite(heading) && heading >= 0
+        ? ((heading % 360) + 360) % 360
+        : null;
+
+    // Navigation arrow heading priority:
+    // 1. Device compass heading when supported & calibrated
+    // 2. Movement direction fallback (GPS coords.heading or displacement bearing)
+    // 3. Active Valhalla route segment bearing when stationary
+    const activeNavBearing =
+      compassHeading !== null
+        ? compassHeading
+        : movementBearing !== null
+        ? movementBearing
+        : routeSegmentBearing ?? 0;
+
+    const buildNavigationArrowMarkup = () => `
+      <div class="relative w-12 h-12 sm:w-11 sm:h-11 flex items-center justify-center pointer-events-none select-none" data-role="nav-arrow-puck">
+        <div style="position:absolute; top:-2px; width:28px; height:28px; background:linear-gradient(to top, rgba(26,115,232,0.42), rgba(26,115,232,0)); clip-path:polygon(50% 100%, 5% 0%, 95% 0%);"></div>
+        <div class="absolute w-10 h-10 rounded-full bg-[#1A73E8]/25 animate-ping"></div>
+        <div class="relative w-9 h-9 sm:w-8 sm:h-8 rounded-full bg-[#1A73E8] border-[3px] border-white shadow-[0_3px_12px_rgba(26,115,232,0.65)] flex items-center justify-center">
+          <svg viewBox="0 0 24 24" class="w-5 h-5 text-white drop-shadow-sm" fill="currentColor" aria-hidden="true">
+            <path d="M12 3L4.8 19.2c-.3.7.4 1.4 1.1 1l6.1-3.1 6.1 3.1c.7.4 1.4-.3 1.1-1L12 3z" />
+          </svg>
+        </div>
+      </div>
+    `;
+
+    const buildIdleDotMarkup = (idleHeading: number | null) => `
+      <div class="relative w-14 h-14 flex items-center justify-center pointer-events-none select-none" data-role="idle-location-dot">
+        <div
+          data-role="heading-cone"
+          class="absolute inset-0 flex items-start justify-center transition-transform duration-200"
+          style="transform: rotate(${idleHeading ?? 0}deg); opacity: ${idleHeading !== null ? '1' : '0'};"
+        >
+          <div style="width: 24px; height: 26px; margin-top: 1px; background: linear-gradient(to top, rgba(66,133,244,0.52), rgba(66,133,244,0)); clip-path: polygon(50% 100%, 8% 0%, 92% 0%);"></div>
+        </div>
+        <div class="absolute w-8 h-8 rounded-full bg-blue-500/25 animate-ping"></div>
+        <div class="relative w-5 h-5 rounded-full bg-[#1A73E8] border-[2.5px] border-white shadow-[0_2px_8px_rgba(26,115,232,0.55)] flex items-center justify-center">
+          <div class="w-1.5 h-1.5 rounded-full bg-white"></div>
+        </div>
+      </div>
+    `;
 
     if (!userMarkerRef.current) {
       const el = document.createElement('div');
-      el.className = 'relative flex items-center justify-center pointer-events-none select-none';
-      el.innerHTML = `
-        <div class="absolute w-8 h-8 rounded-full bg-blue-500/30 animate-ping"></div>
-        <div class="relative w-4 h-4 rounded-full bg-blue-600 border-2 border-white shadow-md flex items-center justify-center">
-          <div class="w-1.5 h-1.5 rounded-full bg-white"></div>
-        </div>
-        ${
-          heading !== null
-            ? `<div class="absolute -top-3 w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-b-[8px] border-b-blue-600" style="transform: rotate(${heading}deg);"></div>`
-            : ''
-        }
-      `;
+      el.className = 'pointer-events-none select-none';
+      el.style.zIndex = '40';
+      el.innerHTML = isNavigating
+        ? buildNavigationArrowMarkup()
+        : buildIdleDotMarkup(compassHeading ?? (hasReliableGpsHeading ? gpsHeading! : null));
       userMarkerElementRef.current = el;
+      userMarkerModeRef.current = isNavigating;
+      currentArrowBearingRef.current = activeNavBearing;
 
       userMarkerRef.current = new maplibregl.Marker({
         element: el,
         anchor: 'center',
+        rotationAlignment: isNavigating ? 'map' : 'viewport',
+        rotation: isNavigating ? activeNavBearing : 0,
       })
         .setLngLat(userLngLat)
         .addTo(map);
     } else {
       userMarkerRef.current.setLngLat(userLngLat);
-      if (userMarkerElementRef.current && heading !== null) {
-        const arrow = userMarkerElementRef.current.querySelector('.border-b-blue-600') as HTMLElement;
-        if (arrow) {
-          arrow.style.transform = `rotate(${heading}deg)`;
+
+      if (userMarkerElementRef.current) {
+        userMarkerElementRef.current.style.zIndex = '40';
+        if (userMarkerModeRef.current !== isNavigating) {
+          userMarkerElementRef.current.innerHTML = isNavigating
+            ? buildNavigationArrowMarkup()
+            : buildIdleDotMarkup(compassHeading ?? (hasReliableGpsHeading ? gpsHeading! : null));
+          userMarkerModeRef.current = isNavigating;
+          userMarkerRef.current.setRotationAlignment(isNavigating ? 'map' : 'viewport');
+          if (isNavigating) {
+            currentArrowBearingRef.current = activeNavBearing;
+            userMarkerRef.current.setRotation(activeNavBearing);
+          } else {
+            userMarkerRef.current.setRotation(0);
+          }
+        } else if (!isNavigating) {
+          const idleHeading = compassHeading ?? (hasReliableGpsHeading ? gpsHeading! : null);
+          const cone = userMarkerElementRef.current.querySelector('[data-role="heading-cone"]') as HTMLElement | null;
+          if (cone) {
+            if (idleHeading !== null) {
+              cone.style.opacity = '1';
+              cone.style.transform = `rotate(${idleHeading}deg)`;
+            } else {
+              cone.style.opacity = '0';
+            }
+          }
         }
       }
     }
 
+    // Smoothly interpolate directional arrow rotation during active navigation
+    if (isNavigating && userMarkerRef.current) {
+      if (arrowAnimFrameRef.current !== null) {
+        cancelAnimationFrame(arrowAnimFrameRef.current);
+      }
+      const startBearing = currentArrowBearingRef.current;
+      const shortestDelta = ((activeNavBearing - startBearing + 540) % 360) - 180;
+      if (Math.abs(shortestDelta) >= 2) {
+        const startTime = performance.now();
+        const durationMs = 220;
+        const stepRotation = (now: number) => {
+          const t = Math.min(1, (now - startTime) / durationMs);
+          const eased = 1 - Math.pow(1 - t, 3);
+          const nextAngle = (((startBearing + shortestDelta * eased) % 360) + 360) % 360;
+          currentArrowBearingRef.current = nextAngle;
+          userMarkerRef.current?.setRotation(nextAngle);
+          if (t < 1) {
+            arrowAnimFrameRef.current = requestAnimationFrame(stepRotation);
+          } else {
+            arrowAnimFrameRef.current = null;
+          }
+        };
+        arrowAnimFrameRef.current = requestAnimationFrame(stepRotation);
+      }
+    } else if (arrowAnimFrameRef.current !== null) {
+      cancelAnimationFrame(arrowAnimFrameRef.current);
+      arrowAnimFrameRef.current = null;
+    }
+
     // Smoothly pan camera if following GPS
     if (isFollowing) {
-      map.easeTo({
+      const cameraBearing = isNavigating ? activeNavBearing : compassHeading;
+      const easeOpts: any = {
         center: userLngLat,
-        duration: 800,
-      });
+        duration: 750,
+      };
+      if (isNavigating) {
+        easeOpts.zoom = Math.max(map.getZoom(), 17.6);
+      }
+      if (isNavigating && !isNorthUp && cameraBearing !== null) {
+        easeOpts.bearing = cameraBearing;
+      } else if (isNorthUp) {
+        easeOpts.bearing = 0;
+      }
+      map.easeTo(easeOpts);
     }
-  }, [userPosition, heading, isFollowing]);
+
+    return () => {
+      if (arrowAnimFrameRef.current !== null) {
+        cancelAnimationFrame(arrowAnimFrameRef.current);
+        arrowAnimFrameRef.current = null;
+      }
+    };
+  }, [userPosition, heading, roadBearing, isFollowing, isNavigating, isNorthUp]);
 
   // 4. Update Active Turn-by-Turn Route GeoJSON & Destination Pin
   useEffect(() => {
@@ -645,11 +911,18 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       originMarkerRef.current.remove();
       originMarkerRef.current = null;
     }
+    if (roadAccessMarkerRef.current) {
+      roadAccessMarkerRef.current.remove();
+      roadAccessMarkerRef.current = null;
+    }
 
     const routeSource = map.getSource('active-route') as maplibregl.GeoJSONSource;
+    const approachSource = map.getSource('active-route-approach') as maplibregl.GeoJSONSource;
     if (!routeSource) return;
 
-    if (isNavigating && activeRoute && activeRoute.pathCoordinates.length > 0) {
+    const shouldShowRoute = (isNavigating || isPreviewing) && activeRoute && activeRoute.pathCoordinates.length > 0;
+
+    if (shouldShowRoute && activeRoute) {
       const coords = activeRoute.pathCoordinates.map((c) => [c.lng, c.lat]);
 
       routeSource.setData({
@@ -666,27 +939,106 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         ],
       });
 
-      // Fit map to route bounds
-      const bounds = coords.reduce(
-        (b, coord) => b.extend(coord as [number, number]),
-        new maplibregl.LngLatBounds(coords[0] as [number, number], coords[0] as [number, number])
-      );
-      map.fitBounds(bounds, {
-        padding: { top: 120, bottom: 180, left: 40, right: 40 },
-        duration: 1000,
-        maxZoom: 18.5,
-      });
+      // Fit map to full route bounds during route preview (never yank back when panning manually during navigation)
+      if (isPreviewing) {
+        const bounds = coords.reduce(
+          (b, coord) => b.extend(coord as [number, number]),
+          new maplibregl.LngLatBounds(coords[0] as [number, number], coords[0] as [number, number])
+        );
+        map.fitBounds(bounds, {
+          padding: { top: 110, bottom: 320, left: 40, right: 40 },
+          duration: 900,
+          maxZoom: 18.5,
+        });
+      }
+
+      // Check whether destination entrance is unconfirmed (e.g. UniMall)
+      const destCoords = activeRoute.destination.entranceCoordinates || activeRoute.destination.coordinates;
+      const roadAccessCoord = activeRoute.pathCoordinates[activeRoute.pathCoordinates.length - 1];
+      const isEntrancePending =
+        activeRoute.destination.isEntranceConfirmed === false ||
+        activeRoute.destination.roadConnectivityStatus === 'pending_verification';
+
+      const isSeparatedFromRoad =
+        destCoords &&
+        roadAccessCoord &&
+        (Math.abs(roadAccessCoord.lat - destCoords.lat) > 1e-5 ||
+          Math.abs(roadAccessCoord.lng - destCoords.lng) > 1e-5);
+
+      if (isEntrancePending && isSeparatedFromRoad && approachSource) {
+        // Approach guidance line between verified road access point and building POI
+        approachSource.setData({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: {
+                type: 'LineString',
+                coordinates: [
+                  [roadAccessCoord.lng, roadAccessCoord.lat],
+                  [destCoords.lng, destCoords.lat],
+                ],
+              },
+              properties: {},
+            },
+          ],
+        });
+
+        // Road Access Point Pin
+        const accessEl = document.createElement('div');
+        accessEl.className = 'relative flex flex-col items-center pointer-events-none';
+        accessEl.innerHTML = `
+          <div class="px-2 py-0.5 rounded-full bg-amber-600 text-white font-bold text-[9px] shadow-md border border-white flex items-center gap-1">
+            <svg class="w-2.5 h-2.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/></svg>
+            <span>Road Access Point</span>
+          </div>
+          <div class="w-0.5 h-2 bg-amber-600"></div>
+        `;
+        roadAccessMarkerRef.current = new maplibregl.Marker({
+          element: accessEl,
+          anchor: 'bottom',
+        })
+          .setLngLat([roadAccessCoord.lng, roadAccessCoord.lat])
+          .addTo(map);
+      } else if (approachSource) {
+        approachSource.setData({
+          type: 'FeatureCollection',
+          features: [],
+        });
+      }
+
+      // Start (Origin) Pin (only shown during preview so it doesn't obscure the live navigation arrow)
+      const startCoords = activeRoute.origin || activeRoute.pathCoordinates[0];
+      if (!isNavigating && startCoords) {
+        const startEl = document.createElement('div');
+        startEl.className = 'relative flex flex-col items-center pointer-events-none';
+        startEl.innerHTML = `
+          <div class="px-2 py-0.5 rounded-full bg-slate-900 text-white font-bold text-[10px] shadow-md border border-white whitespace-nowrap">
+            Start
+          </div>
+          <div class="w-0.5 h-2 bg-slate-900"></div>
+        `;
+        originMarkerRef.current = new maplibregl.Marker({
+          element: startEl,
+          anchor: 'bottom',
+        })
+          .setLngLat([startCoords.lng, startCoords.lat])
+          .addTo(map);
+      }
 
       // Destination Pin
-      const destCoords = activeRoute.destination.coordinates;
       if (destCoords) {
         const destEl = document.createElement('div');
         destEl.className = 'relative flex flex-col items-center pointer-events-none';
+        const pinColor = isEntrancePending ? '#d97706' : '#059669';
+        const pinLabel = isEntrancePending
+          ? `${activeRoute.destination.shortName || 'Target'} (POI)`
+          : (activeRoute.destination.shortName || 'Target');
         destEl.innerHTML = `
-          <div class="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-bold text-[10px] shadow-md border border-white">
-            Target
+          <div style="background-color: ${pinColor};" class="px-2 py-0.5 rounded-full text-white font-bold text-[10px] shadow-md border border-white">
+            ${pinLabel}
           </div>
-          <div class="w-0.5 h-2 bg-emerald-600"></div>
+          <div style="background-color: ${pinColor};" class="w-0.5 h-2"></div>
         `;
         destinationMarkerRef.current = new maplibregl.Marker({
           element: destEl,
@@ -700,8 +1052,14 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         type: 'FeatureCollection',
         features: [],
       });
+      if (approachSource) {
+        approachSource.setData({
+          type: 'FeatureCollection',
+          features: [],
+        });
+      }
     }
-  }, [activeRoute, isNavigating]);
+  }, [activeRoute, isNavigating, isPreviewing, isFollowing]);
 
   // 5. Live Campus Events Markers
   useEffect(() => {
@@ -855,7 +1213,11 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       */}
 
       {/* 2D Mobile-First Tactical Controls */}
-      <div className="absolute top-20 right-3 sm:right-6 z-20 pointer-events-auto flex flex-col items-end gap-2">
+      <div
+        className={`absolute right-3 sm:right-6 z-20 pointer-events-auto flex flex-col items-end gap-2 ${
+          isNavigating ? 'bottom-48 sm:top-20 sm:bottom-auto' : 'top-20'
+        }`}
+      >
         {/* Admin Tactical Bar (Visible to authenticated administrators) */}
         {!isNavigating && isAdmin && (
           <button

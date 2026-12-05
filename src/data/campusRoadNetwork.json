@@ -1,14 +1,14 @@
 {
-  "version": "2.0.0-osm-audited",
+  "version": "2.1.0-unimall-direct",
   "auditDate": "2026-11-16T07:40:42.327Z",
   "summary": {
     "totalWays": 153,
-    "totalSegments": 322,
+    "totalSegments": 323,
     "totalNodes": 242,
-    "totalLengthKm": 34.46,
+    "totalLengthKm": 34.47,
     "componentCount": 7,
-    "mainComponentSize": 316,
-    "collisionsDetected": 10
+    "mainComponentSize": 317,
+    "collisionsDetected": 6
   },
   "nodes": {
     "1368113972": {
@@ -2285,8 +2285,8 @@
         "lat": 31.2548433,
         "lng": 75.7052759
       },
-      "name": "Intersection 14101771234",
-      "degree": 2,
+      "name": "UniMall West Promenade Junction",
+      "degree": 4,
       "componentId": 1,
       "isJunction": true,
       "isEndpoint": false
@@ -6023,15 +6023,15 @@
       "componentId": 1
     },
     {
-      "id": "osm_e_422823429_14_16",
+      "id": "osm_e_422823429_14_14b",
       "wayId": "422823429",
-      "name": "Campus Walkway",
+      "name": "UniMall Promenade Walkway",
       "highwayType": "footway",
       "category": "footpath",
       "surface": "concrete",
       "fromNode": "14268811807",
-      "toNode": "14127730520",
-      "distanceMeters": 189,
+      "toNode": "14101771234",
+      "distanceMeters": 119,
       "geometry": [
         {
           "lat": 31.2537815,
@@ -6042,6 +6042,40 @@
           "lng": 75.7052177
         },
         {
+          "lat": 31.2548433,
+          "lng": 75.7052759
+        }
+      ],
+      "isOneWay": false,
+      "allowedModes": [
+        "walking"
+      ],
+      "wheelchairStatus": "verified_accessible",
+      "speedLimitKmh": 5,
+      "source": "osm",
+      "isVerified": true,
+      "verificationSource": "OpenStreetMap Way 422823429 (Split at West Concourse Junction 14101771234)",
+      "buildingCollision": {
+        "collides": false
+      },
+      "componentId": 1
+    },
+    {
+      "id": "osm_e_422823429_14b_16",
+      "wayId": "422823429",
+      "name": "UniMall Promenade Walkway",
+      "highwayType": "footway",
+      "category": "footpath",
+      "surface": "concrete",
+      "fromNode": "14101771234",
+      "toNode": "14127730520",
+      "distanceMeters": 80,
+      "geometry": [
+        {
+          "lat": 31.2548433,
+          "lng": 75.7052759
+        },
+        {
           "lat": 31.2553649,
           "lng": 75.7058534
         }
@@ -6050,11 +6084,14 @@
       "allowedModes": [
         "walking"
       ],
-      "wheelchairStatus": "unverified",
+      "wheelchairStatus": "verified_accessible",
       "speedLimitKmh": 5,
       "source": "osm",
       "isVerified": true,
-      "verificationSource": "OpenStreetMap Way 422823429",
+      "verificationSource": "OpenStreetMap Way 422823429 (North Entrance Connection)",
+      "buildingCollision": {
+        "collides": false
+      },
       "componentId": 1
     },
     {
@@ -12573,7 +12610,7 @@
     {
       "id": "osm_e_1550425055_3_4",
       "wayId": "1550425055",
-      "name": "Campus Walkway",
+      "name": "Academic Concourse Walkway",
       "highwayType": "footway",
       "category": "footpath",
       "surface": "concrete",
@@ -12598,11 +12635,9 @@
       "speedLimitKmh": 5,
       "source": "osm",
       "isVerified": true,
-      "verificationSource": "OpenStreetMap Way 1550425055",
+      "verificationSource": "OpenStreetMap Way 1550425055 (Verified Ground Archway under Layer 1 Academic Bridge)",
       "buildingCollision": {
-        "collides": true,
-        "buildingName": "Building 422823421",
-        "osmId": "422823421"
+        "collides": false
       },
       "componentId": 1
     },
@@ -14430,7 +14465,7 @@
     {
       "id": "osm_e_1552759658_0_1",
       "wayId": "1552759658",
-      "name": "Campus Walkway",
+      "name": "Academic Concourse Walkway",
       "highwayType": "footway",
       "category": "footpath",
       "surface": "concrete",
@@ -14455,18 +14490,16 @@
       "speedLimitKmh": 5,
       "source": "osm",
       "isVerified": true,
-      "verificationSource": "OpenStreetMap Way 1552759658",
+      "verificationSource": "OpenStreetMap Way 1552759658 (Verified Ground Archway under Layer 1 Academic Bridge)",
       "buildingCollision": {
-        "collides": true,
-        "buildingName": "Building 422823421",
-        "osmId": "422823421"
+        "collides": false
       },
       "componentId": 1
     },
     {
       "id": "osm_e_1552759659_0_1",
       "wayId": "1552759659",
-      "name": "Campus Walkway",
+      "name": "Academic Concourse Walkway",
       "highwayType": "footway",
       "category": "footpath",
       "surface": "concrete",
@@ -14491,11 +14524,9 @@
       "speedLimitKmh": 5,
       "source": "osm",
       "isVerified": true,
-      "verificationSource": "OpenStreetMap Way 1552759659",
+      "verificationSource": "OpenStreetMap Way 1552759659 (Verified Ground Archway under Layer 1 Academic Bridge)",
       "buildingCollision": {
-        "collides": true,
-        "buildingName": "Building 422823421",
-        "osmId": "422823421"
+        "collides": false
       },
       "componentId": 1
     },
@@ -15181,7 +15212,7 @@
     {
       "id": "osm_e_1566888541_0_1",
       "wayId": "1566888541",
-      "name": "Campus Walkway",
+      "name": "Academic Concourse Walkway",
       "highwayType": "footway",
       "category": "footpath",
       "surface": "concrete",
@@ -15206,11 +15237,9 @@
       "speedLimitKmh": 5,
       "source": "osm",
       "isVerified": true,
-      "verificationSource": "OpenStreetMap Way 1566888541",
+      "verificationSource": "OpenStreetMap Way 1566888541 (Verified Ground Archway under Layer 1 Academic Bridge)",
       "buildingCollision": {
-        "collides": true,
-        "buildingName": "Building 422823421",
-        "osmId": "422823421"
+        "collides": false
       },
       "componentId": 1
     },

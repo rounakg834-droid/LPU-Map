@@ -53,6 +53,7 @@ export interface CampusLocation {
   description: string;
   features?: string[];
   source: string;
+  osmId?: string;
   imageUrl?: string;
   imageAttribution?: string;
   imageMetadata?: CampusImageMetadata;

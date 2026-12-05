@@ -37,6 +37,8 @@ export type ManeuverType =
   | 'sharp_right'
   | 'arrive';
 
+export type RouteSourceEngine = 'google_routes_api' | 'campus_graph' | 'geoapify' | 'valhalla';
+
 export interface TurnInstruction {
   id: string;
   instruction: string;
@@ -45,6 +47,8 @@ export interface TurnInstruction {
   durationSeconds: number;
   coordinates: Coordinates;
   pathName: string;
+  streetNames?: string[];
+  startShapeIndex?: number;
 }
 
 export interface RoutePlan {
@@ -63,6 +67,9 @@ export interface RoutePlan {
   roadClosureNotice?: string;
   isFallbackOrigin?: boolean;
   isAlreadyAtDestination?: boolean;
+  sourceEngine?: RouteSourceEngine;
+  errorCode?: string;
+  requiresGpsPermission?: boolean;
 }
 
 export interface NavigationModeConfig {

@@ -1,9 +1,58 @@
 import { Coordinates } from '../types/location';
 import { NavigationMode } from '../types/navigation';
-import { GoogleMapsStatus, GooglePlaceResult, GoogleRouteResponse } from '../types/googleMaps';
+import { GoogleMapsStatus, GooglePlaceResult, GoogleRouteResponse, GoogleRouteStatus } from '../types/googleMaps';
 import { LPU_CAMPUS_BOUNDS, LPU_CAMPUS_CENTER } from '../data/campusBounds';
+import { BACKEND_API_URL, getApiUrl, isStaticHosting } from './apiConfig';
 
 const STORAGE_KEY_API_KEY = 'lpu_custom_google_maps_api_key';
+
+/**
+ * Decodes a Google Encoded Polyline string (precision 1e5) into lat/lng coordinates.
+ */
+export function decodeEncodedPolyline(encoded: string): Coordinates[] {
+  if (!encoded || typeof encoded !== 'string') return [];
+  const points: Coordinates[] = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+
+  while (index < encoded.length) {
+    let shift = 0;
+    let result = 0;
+    let byte: number;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20 && index < encoded.length);
+    const dLat = result & 1 ? ~(result >> 1) : result >> 1;
+    lat += dLat;
+
+    shift = 0;
+    result = 0;
+    while (index < encoded.length) {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+      if (byte < 0x20) break;
+    }
+    const dLng = result & 1 ? ~(result >> 1) : result >> 1;
+    lng += dLng;
+
+    points.push({
+      lat: Number((lat / 1e5).toFixed(7)),
+      lng: Number((lng / 1e5).toFixed(7)),
+    });
+  }
+
+  return points;
+}
+
+export function parseGoogleDurationSeconds(duration?: string): number {
+  if (!duration || typeof duration !== 'string') return 0;
+  const match = duration.match(/^(\d+(?:\.\d+)?)s$/);
+  return match ? Math.round(parseFloat(match[1])) : 0;
+}
 
 type StatusListener = (status: GoogleMapsStatus, errorMessage?: string) => void;
 
@@ -293,6 +342,173 @@ class GoogleMapsService {
     } catch (err) {
       console.warn('Google Places search error:', err);
       return [];
+    }
+  }
+
+  /**
+   * Calculate road-based route via secure backend proxy calling Google Routes API v2 Compute Routes.
+   * API keys are kept strictly server-side; never synthesizes straight-line fake routes.
+   */
+  public async computeRoutes(
+    origin: Coordinates,
+    destination: Coordinates,
+    mode: NavigationMode,
+    options?: {
+      endpointUrl?: string;
+      fetchImpl?: typeof fetch;
+    }
+  ): Promise<GoogleRouteResponse> {
+    if (mode === 'wheelchair') {
+      return {
+        status: 'UNSUPPORTED_MODE',
+        errorCode: 'UNSUPPORTED_MODE',
+        errorMessage: 'Google Routes API does not provide verified wheelchair-accessible pedestrian routing in this region.',
+        pathCoordinates: [],
+        distanceMeters: 0,
+        durationSeconds: 0,
+      };
+    }
+
+    const endpoint = options?.endpointUrl || getApiUrl('/api/google-routes/compute');
+    const fetchFn = options?.fetchImpl || (typeof fetch !== 'undefined' ? fetch.bind(globalThis) : null);
+
+    if (!options?.endpointUrl && !options?.fetchImpl && isStaticHosting() && !BACKEND_API_URL) {
+      return {
+        status: 'PROXY_UNAVAILABLE',
+        errorCode: 'PROXY_UNAVAILABLE',
+        errorMessage:
+          'Google Routes API requires a backend proxy URL (VITE_BACKEND_API_URL) when hosted statically. API secrets are not shipped to GitHub Pages.',
+        pathCoordinates: [],
+        distanceMeters: 0,
+        durationSeconds: 0,
+      };
+    }
+
+    if (!fetchFn) {
+      return {
+        status: 'ERROR',
+        errorCode: 'FETCH_UNAVAILABLE',
+        errorMessage: 'HTTP fetch client is unavailable in this environment.',
+        pathCoordinates: [],
+        distanceMeters: 0,
+        durationSeconds: 0,
+      };
+    }
+
+    try {
+      const response = await fetchFn(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          origin: { lat: origin.lat, lng: origin.lng },
+          destination: { lat: destination.lat, lng: destination.lng },
+          mode,
+        }),
+      });
+
+      const payload = await response.json().catch(() => ({}));
+
+      if (!response.ok || (payload?.status && payload.status !== 'OK' && payload.status !== 'ZERO_RESULTS')) {
+        const status: GoogleRouteStatus =
+          payload?.status === 'INVALID_API_KEY' ||
+          payload?.status === 'BILLING_ERROR' ||
+          payload?.status === 'PERMISSION_DENIED' ||
+          payload?.status === 'QUOTA_EXCEEDED' ||
+          payload?.status === 'UNSUPPORTED_MODE' ||
+          payload?.status === 'PROXY_UNAVAILABLE' ||
+          payload?.status === 'NOT_FOUND'
+            ? payload.status
+            : 'ERROR';
+
+        return {
+          status,
+          errorCode: payload?.errorCode || status,
+          errorMessage:
+            payload?.message ||
+            `Google Routes proxy returned HTTP ${response.status}.`,
+          pathCoordinates: [],
+          distanceMeters: 0,
+          durationSeconds: 0,
+        };
+      }
+
+      if (payload?.status === 'ZERO_RESULTS' || !payload?.route) {
+        return {
+          status: 'ZERO_RESULTS',
+          errorCode: 'ZERO_RESULTS',
+          errorMessage:
+            payload?.message ||
+            'Google Routes API could not find a navigable route between your live GPS position and this destination.',
+          pathCoordinates: [],
+          distanceMeters: 0,
+          durationSeconds: 0,
+        };
+      }
+
+      const route = payload.route;
+      const encodedPolyline: string = route?.polyline?.encodedPolyline || '';
+      const pathCoordinates = decodeEncodedPolyline(encodedPolyline);
+
+      if (pathCoordinates.length < 2) {
+        return {
+          status: 'ZERO_RESULTS',
+          errorCode: 'EMPTY_POLYLINE',
+          errorMessage:
+            'Google Routes API returned a route without road geometry. Refusing to draw an artificial straight-line path.',
+          pathCoordinates: [],
+          distanceMeters: 0,
+          durationSeconds: 0,
+        };
+      }
+
+      const leg = Array.isArray(route.legs) ? route.legs[0] : undefined;
+      const steps = Array.isArray(leg?.steps)
+        ? leg.steps.map((step: any) => {
+            const navInst = step?.navigationInstruction || {};
+            const startLatLng = step?.startLocation?.latLng || {};
+            const endLatLng = step?.endLocation?.latLng || {};
+            return {
+              instruction: String(navInst.instructions || 'Continue on route').trim(),
+              distanceMeters: Number(step?.distanceMeters || 0),
+              durationSeconds: parseGoogleDurationSeconds(step?.staticDuration),
+              maneuver: navInst.maneuver ? String(navInst.maneuver) : 'STRAIGHT',
+              startLocation: {
+                lat: Number(startLatLng.latitude || 0),
+                lng: Number(startLatLng.longitude || 0),
+              },
+              endLocation: {
+                lat: Number(endLatLng.latitude || 0),
+                lng: Number(endLatLng.longitude || 0),
+              },
+            };
+          })
+        : [];
+
+      const distanceMeters = Number(route.distanceMeters ?? leg?.distanceMeters ?? 0);
+      const durationSeconds = parseGoogleDurationSeconds(route.duration || leg?.duration);
+
+      return {
+        status: 'OK',
+        source: 'google_routes_api_v2',
+        pathCoordinates,
+        distanceMeters,
+        durationSeconds,
+        summary: route.description || 'Google Routes API v2',
+        warnings: Array.isArray(route.warnings) ? route.warnings : undefined,
+        legs: route.legs,
+        steps,
+      };
+    } catch (err: any) {
+      return {
+        status: 'PROXY_UNAVAILABLE',
+        errorCode: 'PROXY_NETWORK_ERROR',
+        errorMessage: `Unable to reach Google Routes backend proxy: ${err?.message || 'Network failure'}.`,
+        pathCoordinates: [],
+        distanceMeters: 0,
+        durationSeconds: 0,
+      };
     }
   }
 

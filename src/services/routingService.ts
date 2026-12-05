@@ -12,6 +12,7 @@ import { roadClosureService } from './roadClosureService';
 import { routeQualityService } from './routeQualityService';
 import { googleMapsService } from './googleMapsService';
 import { geoapifyService } from './geoapifyService';
+import { ValhallaStep, valhallaService } from './valhallaService';
 
 function mapGoogleManeuver(gManeuver?: string): ManeuverType {
   if (!gManeuver) return 'straight';
@@ -25,6 +26,44 @@ function mapGoogleManeuver(gManeuver?: string): ManeuverType {
   if (m.includes('straight')) return 'straight';
   if (m.includes('depart')) return 'depart';
   return 'straight';
+}
+
+function mapValhallaManeuver(step: ValhallaStep): ManeuverType {
+  const instruction = step.instruction.toLowerCase();
+  if (instruction.includes('arrive') || instruction.includes('destination')) return 'arrive';
+  if (instruction.includes('depart') || instruction.includes('start')) return 'depart';
+
+  switch (step.maneuverType) {
+    case 1:
+    case 2:
+    case 3:
+      return 'depart';
+    case 4:
+    case 5:
+    case 6:
+      return 'arrive';
+    case 7:
+    case 8:
+      return 'straight';
+    case 9: return 'slight_right';
+    case 10: return 'turn_right';
+    case 11:
+    case 12:
+      return 'sharp_right';
+    case 13:
+    case 14:
+      return 'sharp_left';
+    case 15: return 'turn_left';
+    case 16: return 'slight_left';
+    default:
+      if (instruction.includes('sharp left') || instruction.includes('u-turn left')) return 'sharp_left';
+      if (instruction.includes('sharp right') || instruction.includes('u-turn right')) return 'sharp_right';
+      if (instruction.includes('slight left') || instruction.includes('bear left') || instruction.includes('keep left')) return 'slight_left';
+      if (instruction.includes('slight right') || instruction.includes('bear right') || instruction.includes('keep right')) return 'slight_right';
+      if (instruction.includes('left')) return 'turn_left';
+      if (instruction.includes('right')) return 'turn_right';
+      return 'straight';
+  }
 }
 
 export const NAVIGATION_MODES: NavigationModeConfig[] = [
@@ -299,8 +338,11 @@ export class RoutingService implements IRoutingService {
     remainingCoords: Coordinates[];
     nextStepIndex: number;
     distanceToNextManeuver: number;
+    stepRemainingDistances: number[];
     roadBearing: number;
   } {
+    const instructions = plan?.instructions || [];
+
     if (!plan || plan.pathCoordinates.length < 2) {
       return {
         remainingMeters: 0,
@@ -310,14 +352,54 @@ export class RoutingService implements IRoutingService {
         remainingCoords: plan?.pathCoordinates || [],
         nextStepIndex: 0,
         distanceToNextManeuver: 0,
+        stepRemainingDistances: instructions.map((s) => Math.max(0, Math.round(s.distanceMeters || 0))),
         roadBearing: 0,
       };
     }
 
     const polyline = plan.pathCoordinates;
 
+    // Build cumulative Haversine distances along the actual route geometry
+    const cumDist: number[] = new Array(polyline.length).fill(0);
+    for (let i = 1; i < polyline.length; i++) {
+      cumDist[i] = cumDist[i - 1] + this.calculateStraightLineMeters(polyline[i - 1], polyline[i]);
+    }
+    const totalPolylineMeters = cumDist[polyline.length - 1];
+
+    // Map each instruction start position monotonically along cumulative route distance
+    const stepStartDist: number[] = [];
+    let lastDist = 0;
+    for (let j = 0; j < instructions.length; j++) {
+      const inst = instructions[j];
+      let d = lastDist;
+      if (j === 0) {
+        d = 0;
+      } else if (
+        typeof inst.startShapeIndex === 'number' &&
+        inst.startShapeIndex >= 0 &&
+        inst.startShapeIndex < cumDist.length
+      ) {
+        d = cumDist[inst.startShapeIndex];
+      } else if (j === instructions.length - 1 && inst.maneuver === 'arrive') {
+        d = totalPolylineMeters;
+      } else if (inst.coordinates) {
+        const proj = this.snapPointToPolyline(inst.coordinates, polyline, 10000);
+        d = cumDist[proj.segmentIndex] + this.calculateStraightLineMeters(polyline[proj.segmentIndex], proj.snappedPoint);
+      }
+      d = Math.max(lastDist, Math.min(totalPolylineMeters, d));
+      stepStartDist.push(d);
+      lastDist = d;
+    }
+
     if (!currentCoords) {
       const initialBearing = this.getBearing(polyline[0], polyline[1]);
+      const firstDist =
+        instructions.length > 1
+          ? Math.max(0, Math.round(stepStartDist[1] || instructions[0]?.distanceMeters || 0))
+          : Math.max(0, Math.round(instructions[0]?.distanceMeters || totalPolylineMeters));
+      const stepRemaining = instructions.map((s, idx) =>
+        idx === 0 ? firstDist : Math.max(0, Math.round(s.distanceMeters || 0))
+      );
       return {
         remainingMeters: plan.distanceMeters,
         snappedCoords: polyline[0],
@@ -325,7 +407,8 @@ export class RoutingService implements IRoutingService {
         traveledCoords: [],
         remainingCoords: polyline,
         nextStepIndex: 0,
-        distanceToNextManeuver: plan.instructions[0]?.distanceMeters || 0,
+        distanceToNextManeuver: firstDist,
+        stepRemainingDistances: stepRemaining,
         roadBearing: initialBearing,
       };
     }
@@ -333,6 +416,8 @@ export class RoutingService implements IRoutingService {
     const snap = this.snapPointToPolyline(currentCoords, polyline, 35);
     const segIdx = snap.segmentIndex;
     const snapped = snap.snappedPoint;
+    const userProgressMeters =
+      cumDist[segIdx] + this.calculateStraightLineMeters(polyline[segIdx], snapped);
 
     // Remaining distance along polyline from snapped point to destination
     let remaining = this.calculateStraightLineMeters(snapped, polyline[segIdx + 1]);
@@ -344,23 +429,32 @@ export class RoutingService implements IRoutingService {
     const traveled: Coordinates[] = [...polyline.slice(0, segIdx + 1), snapped];
     const remainingLine: Coordinates[] = [snapped, ...polyline.slice(segIdx + 1)];
 
-    // Dynamically advance maneuver instruction based on proximity to turn waypoints
+    // Monotonically select the active step using cumulative route progress (8m anticipation threshold)
     let activeStepIdx = 0;
-    for (let j = 0; j < plan.instructions.length; j++) {
-      const inst = plan.instructions[j];
-      const distToInst = this.calculateStraightLineMeters(snapped, inst.coordinates);
-      if (distToInst < 18 && j < plan.instructions.length - 1) {
+    for (let j = 0; j < instructions.length - 1; j++) {
+      const nextTurnStart = stepStartDist[j + 1];
+      if (userProgressMeters >= nextTurnStart - 8) {
         activeStepIdx = j + 1;
+      } else {
         break;
-      } else if (distToInst < 40) {
-        activeStepIdx = j;
       }
     }
 
-    const nextInst = plan.instructions[activeStepIdx];
-    const distanceToNext = nextInst
-      ? this.calculateStraightLineMeters(snapped, nextInst.coordinates)
-      : 0;
+    // Ensure final arrival step activates when within 15m of destination endpoint
+    if (instructions.length > 1 && remaining <= 15 && instructions[instructions.length - 1].maneuver === 'arrive') {
+      activeStepIdx = instructions.length - 1;
+    }
+
+    const distanceToNext =
+      activeStepIdx < instructions.length - 1
+        ? Math.max(0, Math.round(stepStartDist[activeStepIdx + 1] - userProgressMeters))
+        : Math.max(0, Math.round(remaining));
+
+    const stepRemainingDistances = instructions.map((inst, idx) => {
+      if (idx < activeStepIdx) return 0;
+      if (idx === activeStepIdx) return distanceToNext;
+      return Math.max(0, Math.round(inst.distanceMeters || 0));
+    });
 
     return {
       remainingMeters: Math.max(0, Math.round(remaining)),
@@ -370,6 +464,7 @@ export class RoutingService implements IRoutingService {
       remainingCoords: remainingLine,
       nextStepIndex: activeStepIdx,
       distanceToNextManeuver: Math.round(distanceToNext),
+      stepRemainingDistances,
       roadBearing: snap.bearing,
     };
   }
@@ -771,8 +866,15 @@ export class RoutingService implements IRoutingService {
 
     // Final arrival instruction
     const lastNode = pathNodes[pathNodes.length - 1];
-    const finalCoord = destination.entranceCoordinates || destination.coordinates || lastNode.coords;
-    const finalName = destination.entranceCoordinates ? `${destination.shortName || destination.name} Entrance` : (destination.shortName || destination.name);
+    const isEntrancePending =
+      destination.isEntranceConfirmed === false ||
+      destination.roadConnectivityStatus === 'pending_verification';
+    const finalCoord =
+      (!isEntrancePending && (destination.entranceCoordinates || destination.coordinates)) ||
+      lastNode.coords;
+    const finalName = isEntrancePending
+      ? `${destination.shortName || destination.name} (Nearest Verified Road Access Point)`
+      : (destination.entranceCoordinates ? `${destination.shortName || destination.name} Entrance` : (destination.shortName || destination.name));
 
     instructions.push({
       id: `inst_${pathNodes.length}`,
@@ -805,7 +907,7 @@ export class RoutingService implements IRoutingService {
     origin: Coordinates | null,
     destination: CampusLocation,
     mode: NavigationMode,
-    preferEngine?: 'campus' | 'google'
+    preferEngine?: 'campus' | 'google' | 'valhalla'
   ): Promise<RoutePlan> {
     if (!destination.coordinates) {
       return {
@@ -822,7 +924,40 @@ export class RoutingService implements IRoutingService {
       };
     }
 
-    // 0. Immediate Arrival Check (Fixes BH-1 794m bug when standing at gate)
+    // Prefer Google Routes API (v2 Compute Routes via backend proxy) whenever selected:
+    // Strictly preserves Google error / unavailable states and NEVER falls back silently to approximate routes
+    // or draws a fake straight-line route labeled as Google.
+    if (preferEngine === 'google') {
+      return this.calculateGoogleRoute(origin, destination, mode);
+    }
+
+    if (preferEngine === 'valhalla') {
+      const blockedDestination =
+        destination.id === 'baldevraj-mittal-auditorium' ||
+        destination.id === 'uni-health-center' ||
+        (destination.id === 'building-41' && !destination.isEntranceConfirmed);
+      if (blockedDestination) {
+        return this.calculateCampusGraphRoute(origin, destination, mode);
+      }
+
+      const valhallaPlan = await this.calculateValhallaRoute(origin, destination, mode);
+      if (valhallaPlan.status === 'available' || !origin) {
+        return valhallaPlan;
+      }
+
+      const campusPlan = await this.calculateCampusGraphRoute(origin, destination, mode);
+      const fallbackNote = valhallaPlan.errorCode === 'UNSUPPORTED_MODE'
+        ? 'Valhalla does not support verified wheelchair routing; using the verified campus graph.'
+        : `Valhalla unavailable (${valhallaPlan.errorCode || 'no route'}); using the verified campus graph fallback.`;
+      return {
+        ...campusPlan,
+        notes: [campusPlan.notes, fallbackNote, campusPlan.status === 'available' ? '' : valhallaPlan.unreachableReason]
+          .filter(Boolean)
+          .join(' '),
+      };
+    }
+
+    // 0. Immediate Arrival Check (Fixes BH-1 794m bug when standing at gate in campus graph mode)
     const targetCoord = destination.entranceCoordinates || destination.coordinates;
     if (origin && targetCoord) {
       const directDist = this.calculateStraightLineMeters(origin, targetCoord);
@@ -847,16 +982,11 @@ export class RoutingService implements IRoutingService {
             },
           ],
           isVerifiedRoute: true,
+          sourceEngine: 'campus_graph',
           notes: 'You are already at this destination entrance.',
           isAlreadyAtDestination: true,
         };
       }
-    }
-
-    // Prefer Google Directions if selected and Google Maps is configured
-    if (preferEngine === 'google' && googleMapsService.isConfigured()) {
-      const googlePlan = await this.calculateGoogleRoute(origin, destination, mode);
-      if (googlePlan) return googlePlan;
     }
 
     // 1. Primary Routing Engine: Verified Campus Routing Graph
@@ -875,8 +1005,13 @@ export class RoutingService implements IRoutingService {
       return campusPlan;
     }
 
+    const valhallaPlan = await this.calculateValhallaRoute(origin, destination, mode);
+    if (valhallaPlan.status === 'available') {
+      return valhallaPlan;
+    }
+
     // 2. Secondary Optional Fallback: Geoapify Routing API (for public walking / cycling / driving)
-    if (origin && destination.coordinates && geoapifyService.isConfigured()) {
+    if (mode !== 'wheelchair' && origin && destination.coordinates && geoapifyService.isConfigured()) {
       try {
         const destCoord = destination.entranceCoordinates || destination.coordinates;
         const geoapifyResult = await geoapifyService.calculateRoute(origin, destCoord, mode);
@@ -896,12 +1031,13 @@ export class RoutingService implements IRoutingService {
             destination,
             mode,
             status: 'available',
+            sourceEngine: 'geoapify',
             distanceMeters: geoapifyResult.distanceMeters,
             estimatedTimeMinutes: geoapifyResult.durationMinutes,
             pathCoordinates: geoapifyResult.coordinates,
             instructions,
             isVerifiedRoute: false,
-            notes: 'Route calculated via Geoapify Public Road Routing API. Internal campus path survey pending.',
+            notes: `Valhalla unavailable: ${valhallaPlan.unreachableReason || 'no Valhalla route was returned.'} Route calculated via Geoapify Public Road Routing API and remains unverified; campus path survey pending.`,
           };
         }
       } catch (err) {
@@ -909,109 +1045,241 @@ export class RoutingService implements IRoutingService {
       }
     }
 
-    // 3. Fallback to campus plan explanation (never drawing fake shortcuts)
-    return campusPlan;
+    // Keep the campus plan's unavailable state; never substitute a straight line.
+    return {
+      ...campusPlan,
+      notes: [campusPlan.notes, valhallaPlan.unreachableReason].filter(Boolean).join(' '),
+    };
+  }
+
+  public async calculateValhallaRoute(
+    origin: Coordinates | null,
+    destination: CampusLocation,
+    mode: NavigationMode
+  ): Promise<RoutePlan> {
+    const target = destination.entranceCoordinates || destination.coordinates;
+    if (!origin || !target) {
+      return {
+        origin,
+        destination,
+        mode,
+        status: 'unavailable',
+        sourceEngine: 'valhalla',
+        errorCode: !origin ? 'GPS_REQUIRED' : 'MISSING_DESTINATION_COORDS',
+        requiresGpsPermission: !origin,
+        distanceMeters: 0,
+        estimatedTimeMinutes: 0,
+        pathCoordinates: [],
+        instructions: [],
+        isVerifiedRoute: false,
+        unreachableReason: !origin
+          ? 'A live GPS origin is required for Valhalla routing. Enable location permission and try again.'
+          : `${destination.name} has no coordinates; no route was drawn.`,
+      };
+    }
+
+    const result = await valhallaService.calculateRoute(origin, target, mode);
+    if (result.status !== 'OK' || result.pathCoordinates.length < 2) {
+      const unsupported = result.status === 'UNSUPPORTED_MODE';
+      return {
+        origin,
+        destination,
+        mode,
+        status: result.status === 'ZERO_RESULTS' || unsupported ? 'unavailable' : 'error',
+        sourceEngine: 'valhalla',
+        errorCode: result.errorCode,
+        distanceMeters: 0,
+        estimatedTimeMinutes: 0,
+        pathCoordinates: [],
+        instructions: [],
+        isVerifiedRoute: false,
+        unreachableReason: result.errorMessage || 'Valhalla returned no valid route geometry. No route was drawn.',
+      };
+    }
+
+    const instructions: TurnInstruction[] = result.steps.map((step, index) => {
+      const maneuver = mapValhallaManeuver(step);
+      const roadLabel =
+        step.streetNames && step.streetNames.length > 0
+          ? step.streetNames.join(' / ')
+          : maneuver === 'arrive'
+          ? (destination.shortName || destination.name)
+          : '';
+      return {
+        id: `valhalla_inst_${index}`,
+        instruction: step.instruction,
+        maneuver,
+        distanceMeters: step.distanceMeters,
+        durationSeconds: step.durationSeconds,
+        coordinates: step.coordinates,
+        pathName: roadLabel,
+        streetNames: step.streetNames,
+        startShapeIndex: step.beginShapeIndex,
+      };
+    });
+
+    if (instructions.length === 0) {
+      instructions.push({
+        id: 'valhalla_inst_depart',
+        instruction: 'Continue along the calculated route',
+        maneuver: 'depart',
+        distanceMeters: result.distanceMeters,
+        durationSeconds: result.durationSeconds,
+        coordinates: result.pathCoordinates[0],
+        pathName: destination.shortName || destination.name,
+        startShapeIndex: 0,
+      });
+    }
+    if (instructions[instructions.length - 1]?.maneuver !== 'arrive') {
+      instructions.push({
+        id: 'valhalla_inst_arrive',
+        instruction: `Arrive at ${destination.shortName || destination.name}`,
+        maneuver: 'arrive',
+        distanceMeters: 0,
+        durationSeconds: 0,
+        coordinates: target,
+        pathName: destination.shortName || destination.name,
+        startShapeIndex: result.pathCoordinates.length - 1,
+      });
+    }
+
+    const hasPendingEntrance =
+      destination.isEntranceConfirmed === false ||
+      destination.roadConnectivityStatus === 'pending_verification' ||
+      destination.id === 'block-26' ||
+      destination.id === 'block-27';
+    return {
+      origin,
+      destination,
+      mode,
+      status: 'available',
+      sourceEngine: 'valhalla',
+      distanceMeters: result.distanceMeters,
+      estimatedTimeMinutes: Math.max(1, Math.round(result.durationSeconds / 60)),
+      pathCoordinates: result.pathCoordinates,
+      instructions,
+      isVerifiedRoute: false,
+      notes: [
+        'Calculated by Valhalla using OpenStreetMap; route and access rules are not campus-verified, and live campus road closures are not applied.',
+        hasPendingEntrance ? 'Destination entrance is pending physical verification; route endpoint must not be treated as a confirmed entrance.' : '',
+        destination.id === 'block-26' || destination.id === 'block-27'
+          ? 'This block uses the shared Block 25-28 complex coordinate; it is not an individually surveyed entrance.'
+          : '',
+      ].filter(Boolean).join(' '),
+    };
   }
 
   /**
-   * Calculate route via official Google Routes / Directions API with safe campus fallbacks
+   * Calculate route via official Google Routes API v2 (Compute Routes through backend proxy).
+   * Strictly uses user's actual GPS origin, returns real polyline & turn-by-turn instructions,
+   * never draws fake straight-line routes, and never falls back silently to approximate routes.
    */
   public async calculateGoogleRoute(
     origin: Coordinates | null,
     destination: CampusLocation,
     mode: NavigationMode
-  ): Promise<RoutePlan | null> {
-    if (!destination.coordinates) return null;
-
-    // Wheelchair accessibility constraint:
-    // Google Directions API does NOT offer wheelchair pedestrian routing in India.
-    // Do not falsely mark unsupported wheelchair routes as accessible.
-    if (mode === 'wheelchair') {
-      const campusPlan = await this.calculateCampusGraphRoute(origin, destination, mode);
-      if (campusPlan.status === 'available') {
-        campusPlan.notes =
-          'Routing via Verified Campus Step-Free Network. (Google Maps lacks verified wheelchair pedestrian ramp data inside LPU).';
-        campusPlan.accessibilityNotice =
-          'Step-free route verified along campus ramps and level boulevards.';
-      }
-      return campusPlan;
-    }
-
-    const targetCoord = destination.entranceCoordinates || destination.coordinates;
-    const isFallbackOrigin = !origin;
-    let effectiveOrigin: Coordinates = origin || {
-      lat: 31.25230,
-      lng: 75.70220,
-    };
-
-    if (origin && !this.isWithinCampus(origin)) {
-      effectiveOrigin = {
-        lat: 31.25230,
-        lng: 75.70220,
+  ): Promise<RoutePlan> {
+    if (!destination.coordinates) {
+      return {
+        origin,
+        destination,
+        mode,
+        status: 'error',
+        sourceEngine: 'google_routes_api',
+        errorCode: 'MISSING_DESTINATION_COORDS',
+        distanceMeters: 0,
+        estimatedTimeMinutes: 0,
+        pathCoordinates: [],
+        instructions: [],
+        isVerifiedRoute: false,
+        unreachableReason: `${destination.name} does not have verified coordinates yet.`,
       };
     }
 
-    try {
-      const gResult = await googleMapsService.calculateDirections(
-        effectiveOrigin,
-        targetCoord,
-        mode
-      );
-
-      if (gResult.status === 'OK' && gResult.pathCoordinates.length >= 2) {
-        // Build TurnInstruction list
-        const instructions: TurnInstruction[] = (gResult.steps || []).map((step, idx) => ({
-          id: `g_inst_${idx}`,
-          instruction: step.instruction,
-          maneuver: mapGoogleManeuver(step.maneuver),
-          distanceMeters: step.distanceMeters,
-          durationSeconds: step.durationSeconds,
-          coordinates: step.startLocation,
-          pathName: step.instruction,
-        }));
-
-        // Final arrival instruction
-        const finalName = destination.entranceCoordinates
-          ? `${destination.shortName || destination.name} Entrance`
-          : (destination.shortName || destination.name);
-
-        instructions.push({
-          id: `g_inst_arrival`,
-          instruction: `Arrive at ${finalName}`,
-          maneuver: 'arrive',
-          distanceMeters: 0,
-          durationSeconds: 0,
-          coordinates: targetCoord,
-          pathName: finalName,
-        });
-
-        const estimatedMinutes = Math.max(1, Math.round(gResult.durationSeconds / 60));
-
-        return {
-          origin: effectiveOrigin,
-          destination,
-          mode,
-          status: 'available',
-          distanceMeters: gResult.distanceMeters,
-          estimatedTimeMinutes: estimatedMinutes,
-          pathCoordinates: gResult.pathCoordinates,
-          instructions,
-          isVerifiedRoute: true,
-          notes: `Route calculated via Google Maps Routes API (${gResult.summary || 'Official Roads & Pathways'}).`,
-          isFallbackOrigin,
-        };
-      }
-    } catch (e) {
-      console.warn('Google Directions failed, falling back to verified campus graph:', e);
+    if (!origin) {
+      return {
+        origin: null,
+        destination,
+        mode,
+        status: 'unavailable',
+        sourceEngine: 'google_routes_api',
+        errorCode: 'GPS_REQUIRED',
+        requiresGpsPermission: true,
+        distanceMeters: 0,
+        estimatedTimeMinutes: 0,
+        pathCoordinates: [],
+        instructions: [],
+        isVerifiedRoute: false,
+        unreachableReason:
+          'Live GPS location is required for Google Routes navigation. Enable location permission and try again.',
+      };
     }
 
-    // If Google Directions returns ZERO_RESULTS (e.g. private internal pedestrian path unmapped by Google)
-    // or fails: transparently fall back to verified campus graph!
-    const campusPlan = await this.calculateCampusGraphRoute(origin, destination, mode);
-    if (campusPlan.status === 'available') {
-      campusPlan.notes = `${campusPlan.notes || ''} (Google Maps lacks coverage for this internal campus corridor; route seamlessly resolved via verified campus network).`.trim();
+    const targetCoord = destination.entranceCoordinates || destination.coordinates;
+    const gResult = await googleMapsService.computeRoutes(origin, targetCoord, mode);
+
+    if (gResult.status === 'OK' && gResult.pathCoordinates.length >= 2) {
+      const instructions: TurnInstruction[] = (gResult.steps || []).map((step, idx) => ({
+        id: `g_inst_${idx}`,
+        instruction: step.instruction,
+        maneuver: mapGoogleManeuver(step.maneuver),
+        distanceMeters: step.distanceMeters,
+        durationSeconds: step.durationSeconds,
+        coordinates: step.startLocation,
+        pathName: step.instruction,
+      }));
+
+      const finalName = destination.entranceCoordinates
+        ? `${destination.shortName || destination.name} Entrance`
+        : (destination.shortName || destination.name);
+
+      instructions.push({
+        id: 'g_inst_arrival',
+        instruction: `Arrive at ${finalName}`,
+        maneuver: 'arrive',
+        distanceMeters: 0,
+        durationSeconds: 0,
+        coordinates: targetCoord,
+        pathName: finalName,
+      });
+
+      const estimatedMinutes = Math.max(1, Math.round(gResult.durationSeconds / 60));
+      const directDist = this.calculateStraightLineMeters(origin, targetCoord);
+
+      return {
+        origin,
+        destination,
+        mode,
+        status: 'available',
+        sourceEngine: 'google_routes_api',
+        distanceMeters: gResult.distanceMeters,
+        estimatedTimeMinutes: estimatedMinutes,
+        pathCoordinates: gResult.pathCoordinates,
+        instructions,
+        isVerifiedRoute: true,
+        isAlreadyAtDestination: directDist <= 20,
+        notes: `Calculated by Google Routes API (${gResult.summary || 'Compute Routes v2'}).`,
+      };
     }
-    return campusPlan;
+
+    const isUnavailableOnly = gResult.status === 'ZERO_RESULTS' || gResult.status === 'UNSUPPORTED_MODE';
+
+    return {
+      origin,
+      destination,
+      mode,
+      status: isUnavailableOnly ? 'unavailable' : 'error',
+      sourceEngine: 'google_routes_api',
+      errorCode: gResult.errorCode || gResult.status,
+      distanceMeters: 0,
+      estimatedTimeMinutes: 0,
+      pathCoordinates: [],
+      instructions: [],
+      isVerifiedRoute: false,
+      unreachableReason:
+        gResult.errorMessage ||
+        'Google Routes API could not find a route between your live GPS position and this destination.',
+    };
   }
 
   /**
@@ -1311,19 +1579,22 @@ export class RoutingService implements IRoutingService {
       }
     }
 
-    const effectiveDestCoord = destination.entranceCoordinates || destination.coordinates;
-    if (effectiveDestCoord && targetNodeId === destNode.id) {
-      const last = compiledCoords[compiledCoords.length - 1];
-      if (
-        last &&
-        (Math.abs(last.lat - effectiveDestCoord.lat) > 1e-6 ||
-          Math.abs(last.lng - effectiveDestCoord.lng) > 1e-6)
-      ) {
-        const distToDest = this.calculateStraightLineMeters(last, effectiveDestCoord);
-        if (distToDest <= 35) {
-          const colCheck = routeQualityService.checkSegmentBuildingCollision(last, effectiveDestCoord);
-          if (!colCheck.collides) {
-            compiledCoords.push(effectiveDestCoord);
+    // Only attempt direct arrival segment if entrance is confirmed; if pending verification, keep route safely on verified road network
+    if (destination.isEntranceConfirmed !== false && destination.roadConnectivityStatus !== 'pending_verification') {
+      const effectiveDestCoord = destination.entranceCoordinates || destination.coordinates;
+      if (effectiveDestCoord && targetNodeId === destNode.id) {
+        const last = compiledCoords[compiledCoords.length - 1];
+        if (
+          last &&
+          (Math.abs(last.lat - effectiveDestCoord.lat) > 1e-6 ||
+            Math.abs(last.lng - effectiveDestCoord.lng) > 1e-6)
+        ) {
+          const distToDest = this.calculateStraightLineMeters(last, effectiveDestCoord);
+          if (distToDest <= 35) {
+            const colCheck = routeQualityService.checkSegmentBuildingCollision(last, effectiveDestCoord);
+            if (!colCheck.collides) {
+              compiledCoords.push(effectiveDestCoord);
+            }
           }
         }
       }
@@ -1372,17 +1643,23 @@ export class RoutingService implements IRoutingService {
         ? `Route adjusted to bypass campus road closure: ${activeClosures.map((c) => c.title).join('; ')}`
         : undefined;
 
+    const entranceNotice =
+      destination.isEntranceConfirmed === false
+        ? `${destination.shortName || destination.name} entrance is pending on-ground physical survey. Navigation guides you to the nearest verified road access point.`
+        : undefined;
+
     return {
       origin: effectiveOrigin,
       destination,
       mode,
       status: 'available',
+      sourceEngine: 'campus_graph',
       distanceMeters: totalDistance,
       estimatedTimeMinutes: estimatedMinutes,
       pathCoordinates: compiledCoords,
       instructions,
       isVerifiedRoute: true,
-      notes: [carNotice, offCampusNotice, this.getRouteStatusMessage(mode)].filter(Boolean).join(' '),
+      notes: [carNotice, offCampusNotice, entranceNotice, this.getRouteStatusMessage(mode)].filter(Boolean).join(' '),
       accessibilityNotice:
         mode === 'wheelchair'
           ? 'Route verified step-free on paved campus boulevard with entrance ramp.'

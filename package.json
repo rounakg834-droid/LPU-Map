@@ -5,8 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "proxy": "node server/routesProxyServer.mjs",
     "build": "tsc && vite build",
-    "test": "node scripts/test-road-network-engine.cjs && node scripts/test-main-gate.cjs && node scripts/test-road-verification-point.cjs && node scripts/test-uni-health-center.cjs && node scripts/test-openfreemap-osm.cjs && node scripts/test-geoapify-integration.cjs && node scripts/test-main-gate-walking-navigation.cjs",
+    "test": "node scripts/test-road-network-engine.cjs && node scripts/test-main-gate.cjs && node scripts/test-road-verification-point.cjs && node scripts/test-uni-health-center.cjs && node scripts/test-openfreemap-osm.cjs && node scripts/test-geoapify-integration.cjs && node scripts/test-main-gate-walking-navigation.cjs && node scripts/test-unimall-walking-route.cjs && node scripts/test-live-navigation-and-preview.cjs && node scripts/test-unimall-accurate-coordinates.cjs && node scripts/test-google-routes-and-blocks.cjs && node scripts/test-valhalla-integration.cjs && node scripts/test-navigation-experience.cjs",
+    "export:valhalla": "node scripts/export-valhalla-network.cjs",
+    "build:valhalla-tiles": "node scripts/build-valhalla-tiles.cjs",
+    "prepare:valhalla": "node scripts/prepare-valhalla-data.cjs",
+    "start:valhalla": "docker compose up -d valhalla",
+    "stop:valhalla": "docker compose stop valhalla",
     "postbuild": "node scripts/postbuild.cjs",
     "preview": "vite preview"
   },

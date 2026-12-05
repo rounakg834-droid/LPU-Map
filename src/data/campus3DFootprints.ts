@@ -786,17 +786,17 @@ export const CAMPUS_3D_FOOTPRINTS: Campus3DFeatureCollection = {
     },
     {
       "type": "Feature",
-      "id": "unimall",
+      "id": "osm_422437888",
       "properties": {
-        "id": "unimall",
+        "id": "osm_422437888",
         "osmId": "422437888",
-        "name": "UniMall",
-        "shortName": "UniMall",
-        "category": "commercial",
+        "name": "Building 422437888",
+        "shortName": "Building 422437888",
+        "category": "hostel_boys",
         "height": 16,
         "baseHeight": 0,
         "floors": 4,
-        "color": "#fef08a",
+        "color": "#cbd5e1",
         "accentColor": "#64748b",
         "isApproximate": true,
         "geometrySource": "verified_osm",
@@ -805,8 +805,8 @@ export const CAMPUS_3D_FOOTPRINTS: Campus3DFeatureCollection = {
           31.2542496
         ],
         "description": "Verified OpenStreetMap building footprint (OSM Way 422437888). Height estimated for 3D visualization only.",
-        "isVerifiedCampusFacility": true,
-        "isUnverified": false
+        "isVerifiedCampusFacility": false,
+        "isUnverified": true
       },
       "geometry": {
         "type": "Polygon",
@@ -2338,27 +2338,27 @@ export const CAMPUS_3D_FOOTPRINTS: Campus3DFeatureCollection = {
     },
     {
       "type": "Feature",
-      "id": "osm_422437885",
+      "id": "unimall",
       "properties": {
-        "id": "osm_422437885",
+        "id": "unimall",
         "osmId": "422437885",
-        "name": "Building 422437885",
-        "shortName": "Building 422437885",
-        "category": "academic",
-        "height": 14,
+        "name": "UniMall",
+        "shortName": "UniMall",
+        "category": "commercial",
+        "height": 16,
         "baseHeight": 0,
-        "floors": 3,
-        "color": "#e2e8f0",
-        "accentColor": "#94a3b8",
+        "floors": 4,
+        "color": "#fef08a",
+        "accentColor": "#ea580c",
         "isApproximate": true,
         "geometrySource": "verified_osm",
         "center": [
-          75.7049979,
-          31.2557162
+          75.705485,
+          31.255779
         ],
-        "description": "OpenStreetMap verified building footprint.",
-        "isVerifiedCampusFacility": false,
-        "isUnverified": true
+        "description": "LPU UniMall commercial plaza and lifestyle center (OSM Way 422437885). Ground-level retail, supermarkets, food court, and student amenities.",
+        "isVerifiedCampusFacility": true,
+        "isUnverified": false
       },
       "geometry": {
         "type": "Polygon",

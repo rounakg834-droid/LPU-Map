@@ -1,9 +1,11 @@
-import { defineConfig, Plugin } from 'vite';
+import { defineConfig, loadEnv, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
+import { handleGoogleRoutesHttpRequest } from './server/routesProxyHandler.mjs';
+import { handleValhallaRouteHttpRequest } from './server/valhallaProxyHandler.mjs';
 
-function campusSyncPlugin(): Plugin {
+function campusSyncPlugin(googleRoutesApiKey?: string, valhallaBaseUrl?: string, valhallaTimeoutMs?: string): Plugin {
   const DB_FILE = path.resolve(__dirname, '.campus_events_db.json');
 
   function getDB() {
@@ -45,7 +47,8 @@ function campusSyncPlugin(): Plugin {
     name: 'campus-sync-plugin',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        const url = req.url || '';
+        const rawUrl = req.url || '';
+        const url = rawUrl.replace(/^\/LPU-Map/, '');
 
         // Handle CORS Preflight
         if (req.method === 'OPTIONS') {
@@ -55,6 +58,43 @@ function campusSyncPlugin(): Plugin {
             'Access-Control-Allow-Headers': 'Content-Type, Authorization'
           });
           res.end();
+          return;
+        }
+
+        // 0. Google Routes API Compute Routes Secure Proxy
+        if (url === '/api/google-routes/health' && req.method === 'GET') {
+          const activeKey = (googleRoutesApiKey || process.env.GOOGLE_MAPS_ROUTES_API_KEY || '').trim();
+          res.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Access-Control-Allow-Origin': '*'
+          });
+          res.end(JSON.stringify({ ok: true, service: 'google-routes-proxy', keyConfigured: activeKey.length > 8 }));
+          return;
+        }
+
+        if (url === '/api/google-routes/compute' && req.method === 'POST') {
+          handleGoogleRoutesHttpRequest(req, res, {
+            apiKey: (googleRoutesApiKey || process.env.GOOGLE_MAPS_ROUTES_API_KEY || '').trim()
+          });
+          return;
+        }
+
+        if (url === '/api/valhalla/health' && req.method === 'GET') {
+          const baseUrl = (valhallaBaseUrl || process.env.VALHALLA_BASE_URL || '').trim();
+          res.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Access-Control-Allow-Origin': '*'
+          });
+          res.end(JSON.stringify({ ok: true, service: 'valhalla-proxy', configured: Boolean(baseUrl) }));
+          return;
+        }
+
+        if (url === '/api/valhalla/route' && req.method === 'POST') {
+          handleValhallaRouteHttpRequest(req, res, {
+            baseUrl: (valhallaBaseUrl || process.env.VALHALLA_BASE_URL || '').trim(),
+            timeoutMs: valhallaTimeoutMs || process.env.VALHALLA_TIMEOUT_MS,
+            allowedOrigin: '*'
+          });
           return;
         }
 
@@ -435,11 +475,14 @@ function campusSyncPlugin(): Plugin {
 }
 
 // https://vitejs.dev/config/
-export default defineConfig({
-  base: '/LPU-Map/',
-  plugins: [react(), campusSyncPlugin()],
-  server: {
-    host: '0.0.0.0',
-    port: 5173
-  }
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  return {
+    base: '/LPU-Map/',
+    plugins: [react(), campusSyncPlugin(env.GOOGLE_MAPS_ROUTES_API_KEY, env.VALHALLA_BASE_URL, env.VALHALLA_TIMEOUT_MS)],
+    server: {
+      host: '0.0.0.0',
+      port: 5173
+    }
+  };
 });
