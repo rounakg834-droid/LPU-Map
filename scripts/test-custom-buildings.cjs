@@ -29,30 +29,41 @@ function loadTranspiledCommonJs(relativePath, mocks = {}) {
 }
 
 const EXPECTED = [
-  { id: 'block-55', blockNumber: '55', shortName: 'Block 55', lat: 31.247077976021785, lng: 75.70346188024884 },
-  { id: 'block-55a', blockNumber: '55A', shortName: 'Block 55A', lat: 31.24693121602026, lng: 75.70388835146929 },
-  { id: 'block-56', blockNumber: '56', shortName: 'Block 56', lat: 31.2466766786018, lng: 75.70379715636557 },
-  { id: 'block-56a', blockNumber: '56A', shortName: 'Block 56A', lat: 31.246403795382115, lng: 75.70397149994625 },
-  { id: 'block-57', blockNumber: '57', shortName: 'Block 57', lat: 31.2462478617597, lng: 75.70363220051613 },
-  { id: 'bh5', blockNumber: 'BH5', shortName: 'BH5', lat: 31.24842259338404, lng: 75.70407294229094 },
-  { id: 'bh6', blockNumber: 'BH6', shortName: 'BH6', lat: 31.247849239230213, lng: 75.70396859359357 },
+  { id: 'block-55', searchKey: '55', blockNumber: '55', shortName: 'Block 55', lat: 31.247077976021785, lng: 75.70346188024884 },
+  { id: 'block-55a', searchKey: '55A', blockNumber: '55A', shortName: 'Block 55A', lat: 31.24693121602026, lng: 75.70388835146929 },
+  { id: 'block-56', searchKey: '56', blockNumber: '56', shortName: 'Block 56', lat: 31.2466766786018, lng: 75.70379715636557 },
+  { id: 'block-56a', searchKey: '56A', blockNumber: '56A', shortName: 'Block 56A', lat: 31.246403795382115, lng: 75.70397149994625 },
+  { id: 'block-57', searchKey: '57', blockNumber: '57', shortName: 'Block 57', lat: 31.2462478617597, lng: 75.70363220051613 },
+  { id: 'bh5', searchKey: 'BH5', blockNumber: 'BH5', shortName: 'BH5', lat: 31.24842259338404, lng: 75.70407294229094 },
+  { id: 'bh6', searchKey: 'BH6', blockNumber: 'BH6', shortName: 'BH6', lat: 31.247849239230213, lng: 75.70396859359357 },
+  { id: 'block-25', searchKey: '25', blockNumber: '25', shortName: 'Block 25', lat: 31.252893298051006, lng: 75.70247226616425 },
+  { id: 'campus-block-26', searchKey: '26', blockNumber: '26', shortName: 'Block 26', lat: 31.252845145416426, lng: 75.70284509320604 },
+  { id: 'campus-block-27', searchKey: '27', blockNumber: '27', shortName: 'Block 27', lat: 31.25257228002355, lng: 75.70330375095513 },
+  { id: 'block-28', searchKey: '28', blockNumber: '28', shortName: 'Block 28', lat: 31.252595193727938, lng: 75.70377086260817 },
+  { id: 'block-29', searchKey: '29', blockNumber: '29', shortName: 'Block 29', lat: 31.25264793246604, lng: 75.70415441848569 },
+  { id: 'admission-block', searchKey: 'Admission Block', shortName: 'Admission Block', name: 'Admission Block', lat: 31.25273735895463, lng: 75.70462648725803 },
 ];
 
 function run() {
-  console.log('Running Custom Campus Buildings (Blocks 55..57, BH5, BH6) Verification...');
+  console.log('Running Custom Campus Buildings (Blocks 55..57, BH5, BH6, Blocks 25..29, Admission Block) Verification...');
 
   const { CUSTOM_CAMPUS_BUILDINGS } = loadTranspiledCommonJs('src/data/customCampusBuildings.ts');
   const { CAMPUS_LOCATIONS } = loadTranspiledCommonJs('src/data/locations.ts', {
     './customCampusBuildings': { CUSTOM_CAMPUS_BUILDINGS },
   });
 
-  assert.equal(CUSTOM_CAMPUS_BUILDINGS.length, 7);
+  assert.equal(CUSTOM_CAMPUS_BUILDINGS.length, 13);
 
   for (const exp of EXPECTED) {
     const record = CAMPUS_LOCATIONS.find((l) => l.id === exp.id);
     assert.ok(record, `${exp.id} must be registered in CAMPUS_LOCATIONS`);
-    assert.equal(record.blockNumber, exp.blockNumber);
+    if (exp.blockNumber) {
+      assert.equal(record.blockNumber, exp.blockNumber);
+    }
     assert.equal(record.shortName, exp.shortName);
+    if (exp.name) {
+      assert.equal(record.name, exp.name);
+    }
     assert.equal(record.coordinates.lat, exp.lat, `Exact latitude for ${exp.id}`);
     assert.equal(record.coordinates.lng, exp.lng, `Exact longitude for ${exp.id}`);
     assert.equal(record.isVerified, true);
@@ -75,6 +86,16 @@ function run() {
   assert.equal(existingBh6.coordinates.lat, 31.2515);
   assert.equal(existingBh6.coordinates.lng, 75.7072);
 
+  const existingBlock2528 = CAMPUS_LOCATIONS.find((l) => l.id === 'block-25-28');
+  assert.ok(existingBlock2528, 'Existing block-25-28 preserved');
+  assert.equal(existingBlock2528.coordinates.lat, 31.2535);
+  assert.equal(existingBlock2528.coordinates.lng, 75.7025);
+
+  const existingBlock30 = CAMPUS_LOCATIONS.find((l) => l.id === 'block-30-admin');
+  assert.ok(existingBlock30, 'Existing block-30-admin preserved');
+  assert.equal(existingBlock30.coordinates.lat, 31.253);
+  assert.equal(existingBlock30.coordinates.lng, 75.7028);
+
   // Verify SearchService locates and ranks each new building first
   const { SearchService } = loadTranspiledCommonJs('src/services/searchService.ts', {
     '../data/locations': { CAMPUS_LOCATIONS },
@@ -91,8 +112,8 @@ function run() {
   for (const exp of EXPECTED) {
     const byShort = searchService.search(exp.shortName);
     assert.equal(byShort[0]?.id, exp.id, `Search "${exp.shortName}" should rank ${exp.id} first`);
-    const byNum = searchService.search(exp.blockNumber);
-    assert.equal(byNum[0]?.id, exp.id, `Search "${exp.blockNumber}" should rank ${exp.id} first`);
+    const byKey = searchService.search(exp.searchKey);
+    assert.equal(byKey[0]?.id, exp.id, `Search "${exp.searchKey}" should rank ${exp.id} first`);
   }
 
   // Verify 2D, 3D, and Google Map rendering integration

@@ -2,7 +2,7 @@ import { CampusLocation, LocationCategory } from '../types/location';
 
 export interface CampusBuildingSeed {
   id: string;
-  blockNumber: string;
+  blockNumber?: string;
   lat: number;
   lng: number;
   name?: string;
@@ -13,16 +13,19 @@ export interface CampusBuildingSeed {
 }
 
 function createCampusBuildingLocation(seed: CampusBuildingSeed): CampusLocation {
-  const shortName = seed.shortName || `Block ${seed.blockNumber}`;
-  const lowerBlock = seed.blockNumber.toLowerCase();
+  const shortName = seed.shortName || (seed.blockNumber ? `Block ${seed.blockNumber}` : seed.name || seed.id);
+  const lowerBlock = seed.blockNumber?.toLowerCase();
   const category = seed.category || 'academic';
+  const blockTags = lowerBlock
+    ? [`block ${lowerBlock}`, lowerBlock, `b${lowerBlock}`, `building ${lowerBlock}`]
+    : [];
 
   return {
     id: seed.id,
     name: seed.name || shortName,
     shortName,
     category,
-    blockNumber: seed.blockNumber,
+    ...(seed.blockNumber ? { blockNumber: seed.blockNumber } : {}),
     coordinates: { lat: seed.lat, lng: seed.lng },
     verificationStatus: 'user_confirmed_candidate',
     isVerified: true,
@@ -34,10 +37,7 @@ function createCampusBuildingLocation(seed: CampusBuildingSeed): CampusLocation 
     source: 'User-supplied LPU building coordinates',
     tags: [
       shortName.toLowerCase(),
-      `block ${lowerBlock}`,
-      lowerBlock,
-      `b${lowerBlock}`,
-      `building ${lowerBlock}`,
+      ...blockTags,
       ...(seed.extraTags || []),
     ],
   };
@@ -97,6 +97,46 @@ export const CUSTOM_CAMPUS_BUILDING_SEEDS: CampusBuildingSeed[] = [
     lat: 31.247849239230213,
     lng: 75.70396859359357,
     extraTags: ['bh6', 'bh-6', 'bh 6', 'boys hostel 6', 'hostel'],
+  },
+  {
+    id: 'block-25',
+    blockNumber: '25',
+    lat: 31.252893298051006,
+    lng: 75.70247226616425,
+  },
+  {
+    id: 'campus-block-26',
+    blockNumber: '26',
+    lat: 31.252845145416426,
+    lng: 75.70284509320604,
+  },
+  {
+    id: 'campus-block-27',
+    blockNumber: '27',
+    lat: 31.25257228002355,
+    lng: 75.70330375095513,
+  },
+  {
+    id: 'block-28',
+    blockNumber: '28',
+    lat: 31.252595193727938,
+    lng: 75.70377086260817,
+  },
+  {
+    id: 'block-29',
+    blockNumber: '29',
+    lat: 31.25264793246604,
+    lng: 75.70415441848569,
+  },
+  {
+    id: 'admission-block',
+    name: 'Admission Block',
+    shortName: 'Admission Block',
+    category: 'administration',
+    lat: 31.25273735895463,
+    lng: 75.70462648725803,
+    description: 'Admission Block campus building anchored at exact user-supplied geographic coordinates.',
+    extraTags: ['admission block', 'admissions', 'admission', 'admin'],
   },
 ];
 
