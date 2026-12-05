@@ -66,12 +66,14 @@ console.log(`  ${mainGateLat ? '✓' : '✗'} Main Gate Latitude 31.260691694532
 console.log(`  ${mainGateLng ? '✓' : '✗'} Main Gate Longitude 75.70675425232257 preserved: ${mainGateLng}`);
 if (!mainGateLat || !mainGateLng) process.exit(1);
 
-// 6. Check routing engine guard against unconfirmed walking route
+// 6. Check routing engine validates road connectivity & preserves pending entrance transparency
 const routingFile = fs.readFileSync(path.join(__dirname, '../src/services/routingService.ts'), 'utf-8');
-const hasRoutingGuard = routingFile.includes("destination.id === 'baldevraj-mittal-auditorium'");
-console.log('\nTEST 6: Zero-Walking-Route Guard (Entrance Awaiting Verification)');
-console.log(`  ${hasRoutingGuard ? '✓' : '✗'} Walking route blocked until entrance confirmed: ${hasRoutingGuard}`);
-if (!hasRoutingGuard) process.exit(1);
+const hasConnectivityValidation = routingFile.includes("destination.id === 'baldevraj-mittal-auditorium'") && routingFile.includes('destNode.componentId !== 1');
+const keepsPendingNotice = routingFile.includes('Nearest Verified Road Access Point') && !routingFile.includes('isOriginAuditorium || isDestAuditorium');
+console.log('\nTEST 6: Road-Access Connectivity Routing (Pending Entrance Honesty Preserved)');
+console.log(`  ${hasConnectivityValidation ? '✓' : '✗'} Real connectivity guard enabled (componentId === 1): ${hasConnectivityValidation}`);
+console.log(`  ${keepsPendingNotice ? '✓' : '✗'} Hardcoded block removed while preserving unconfirmed entrance notice: ${keepsPendingNotice}`);
+if (!hasConnectivityValidation || !keepsPendingNotice) process.exit(1);
 
 console.log('\n================================================================');
 console.log('ALL AUDITORIUM LOCATION & PRESENTATION CHECKS PASSED (100% OK)');

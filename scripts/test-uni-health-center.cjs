@@ -61,12 +61,14 @@ console.log(`  ${hasLabel ? '✓' : '✗'} Label 'Uni Health Center' displayed: 
 console.log(`  ${hasVisibleHealth ? '✓' : '✗'} Included in visibleLocations: ${hasVisibleHealth}`);
 if (!hasMarkerLogic || !hasRedBadgeClass || !hasRedColor || !hasLabel || !hasVisibleHealth) process.exit(1);
 
-// 5. Check routing engine guard against unconfirmed walking route
+// 5. Check routing engine validates road connectivity & preserves pending entrance transparency
 const routingFile = fs.readFileSync(path.join(__dirname, '../src/services/routingService.ts'), 'utf-8');
-const hasRoutingGuard = routingFile.includes("destination.id === 'uni-health-center'");
-console.log('\nTEST 5: Zero-Walking-Route Guard (Entrance Awaiting Verification)');
-console.log(`  ${hasRoutingGuard ? '✓' : '✗'} Walking route blocked until entrance confirmed: ${hasRoutingGuard}`);
-if (!hasRoutingGuard) process.exit(1);
+const hasConnectivityValidation = routingFile.includes("destination.id === 'uni-health-center'") && routingFile.includes('destNode.componentId !== 1');
+const keepsPendingNotice = routingFile.includes('Nearest Verified Road Access Point') && !routingFile.includes('isOriginHealthCenter || isDestHealthCenter');
+console.log('\nTEST 5: Road-Access Connectivity Routing (Pending Entrance Honesty Preserved)');
+console.log(`  ${hasConnectivityValidation ? '✓' : '✗'} Real connectivity guard enabled (componentId === 1): ${hasConnectivityValidation}`);
+console.log(`  ${keepsPendingNotice ? '✓' : '✗'} Hardcoded block removed while preserving unconfirmed entrance notice: ${keepsPendingNotice}`);
+if (!hasConnectivityValidation || !keepsPendingNotice) process.exit(1);
 
 // 6. Check Main Gate & Auditorium candidates preserved
 const hasMainGate = locationsFile.includes("id: 'lpu-main-gate'");

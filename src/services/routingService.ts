@@ -933,9 +933,7 @@ export class RoutingService implements IRoutingService {
 
     if (preferEngine === 'valhalla') {
       const blockedDestination =
-        destination.id === 'baldevraj-mittal-auditorium' ||
-        destination.id === 'uni-health-center' ||
-        (destination.id === 'building-41' && !destination.isEntranceConfirmed);
+        destination.id === 'building-41' && !destination.isEntranceConfirmed;
       if (blockedDestination) {
         return this.calculateCampusGraphRoute(origin, destination, mode);
       }
@@ -995,13 +993,8 @@ export class RoutingService implements IRoutingService {
       return campusPlan;
     }
 
-    // If destination is one of the candidate locations awaiting entrance verification,
-    // we strictly preserve the verified unavailable status and reason (no artificial shortcut).
-    if (
-      destination.id === 'baldevraj-mittal-auditorium' ||
-      destination.id === 'uni-health-center' ||
-      (destination.id === 'building-41' && !destination.isEntranceConfirmed)
-    ) {
+    // If Building 41 lacks administrator-confirmed entrance, preserve the verified unavailable state (no artificial shortcut).
+    if (destination.id === 'building-41' && !destination.isEntranceConfirmed) {
       return campusPlan;
     }
 
@@ -1311,7 +1304,14 @@ export class RoutingService implements IRoutingService {
     // Snap origin to nearest walkable road segment using point-to-segment orthogonal projection
     const snappedOrigin = this.snapPointToWalkableNetwork(effectiveOrigin, mode);
     const startNode = snappedOrigin ? snappedOrigin.nearestNode : this.findNearestNode(effectiveOrigin, mode);
-    const destNode = this.findNodeForLocation(destination);
+    const destTargetCoord = destination.entranceCoordinates || destination.coordinates;
+    const snappedDest =
+      !destination.entranceCoordinates && destTargetCoord
+        ? this.snapPointToWalkableNetwork(destTargetCoord, mode, 150)
+        : null;
+    const destNode =
+      (snappedDest && snappedDest.nearestNode.componentId === 1 ? snappedDest.nearestNode : null) ||
+      this.findNodeForLocation(destination);
 
     if (!destNode || !startNode) {
       return {
@@ -1328,42 +1328,15 @@ export class RoutingService implements IRoutingService {
       };
     }
 
-    // Real connectivity validation for LPU Main Gate candidate (user-confirmed coordinates):
-    // Main Gate is connected to the campus network via the gateway boulevard (Way 1116524609 & Way 354744722).
-    // Ensure both endpoints exist in the routing graph; fake shortcuts or crossing NH-44 are strictly prohibited.
-    if (destination.id === 'lpu-main-gate') {
-      if (!destNode || destNode.componentId !== 1) {
-        return {
-          origin: effectiveOrigin,
-          destination,
-          mode,
-          status: 'unavailable',
-          distanceMeters: 0,
-          estimatedTimeMinutes: 0,
-          pathCoordinates: [],
-          instructions: [],
-          isVerifiedRoute: false,
-          unreachableReason:
-            'Verified route unavailable: Road connectivity for the user-confirmed LPU Main Gate candidate (31.260692, 75.706754) is pending physical ground verification. Fake shortcuts are not simulated.',
-        };
-      }
-    }
-
-    // Specific road connectivity guard for Sh. Baldevraj Mittal Auditorium:
-    // (Coordinates: 31.258514, 75.707878)
-    // Physical entrance awaiting separate verification. Automatic walking connection is barred.
-    const isOriginAuditorium =
-      Math.abs(effectiveOrigin.lat - 31.258513739139417) < 0.00005 &&
-      Math.abs(effectiveOrigin.lng - 75.70787809596429) < 0.00005;
-
-    const isDestAuditorium =
-      destination.id === 'baldevraj-mittal-auditorium' ||
-      destination.id === 'road-ref-point-1' ||
-      (destination.coordinates &&
-        Math.abs(destination.coordinates.lat - 31.258513739139417) < 0.00005 &&
-        Math.abs(destination.coordinates.lng - 75.70787809596429) < 0.00005);
-
-    if (isOriginAuditorium || isDestAuditorium) {
+    // Real connectivity validation for candidate locations awaiting physical entrance confirmation
+    // (LPU Main Gate, Sh. Baldevraj Mittal Auditorium, Uni Health Center):
+    // Route along the verified campus network to the nearest verified road access point; never fabricate entrance shortcuts.
+    if (
+      (destination.id === 'lpu-main-gate' ||
+        destination.id === 'baldevraj-mittal-auditorium' ||
+        destination.id === 'uni-health-center') &&
+      destNode.componentId !== 1
+    ) {
       return {
         origin: effectiveOrigin,
         destination,
@@ -1374,37 +1347,7 @@ export class RoutingService implements IRoutingService {
         pathCoordinates: [],
         instructions: [],
         isVerifiedRoute: false,
-        unreachableReason:
-          'Verified route unavailable: Physical entrance for Sh. Baldevraj Mittal Auditorium is awaiting separate on-ground verification. Fake walking shortcuts are not simulated.',
-      };
-    }
-
-    // Specific road connectivity guard for Uni Health Center:
-    // (Coordinates: 31.258118, 75.706783)
-    // Physical entrance awaiting separate verification. Automatic walking connection is barred.
-    const isOriginHealthCenter =
-      Math.abs(effectiveOrigin.lat - 31.258118286319235) < 0.00005 &&
-      Math.abs(effectiveOrigin.lng - 75.70678342134359) < 0.00005;
-
-    const isDestHealthCenter =
-      destination.id === 'uni-health-center' ||
-      (destination.coordinates &&
-        Math.abs(destination.coordinates.lat - 31.258118286319235) < 0.00005 &&
-        Math.abs(destination.coordinates.lng - 75.70678342134359) < 0.00005);
-
-    if (isOriginHealthCenter || isDestHealthCenter) {
-      return {
-        origin: effectiveOrigin,
-        destination,
-        mode,
-        status: 'unavailable',
-        distanceMeters: 0,
-        estimatedTimeMinutes: 0,
-        pathCoordinates: [],
-        instructions: [],
-        isVerifiedRoute: false,
-        unreachableReason:
-          'Verified route unavailable: Physical entrance for Uni Health Center is awaiting separate on-ground verification. Fake walking shortcuts are not simulated.',
+        unreachableReason: `Verified route unavailable: No connected verified road access point was found near ${destination.shortName || destination.name}. Fake shortcuts are not simulated.`,
       };
     }
 
@@ -1476,14 +1419,20 @@ export class RoutingService implements IRoutingService {
     if (mode === 'car') {
       const modeConfig = NAVIGATION_MODES.find((m) => m.id === 'car');
       // If destination is in pedestrian zone, route car to nearest parking
-      const isPedestrianOnly = !['gate-1', 'main-gate-parking', 'unimall-parking', 'unihospital', 'gate-2'].includes(
-        destination.id
-      );
+      const isPedestrianOnly = ![
+        'gate-1',
+        'main-gate-parking',
+        'unimall-parking',
+        'unihospital',
+        'uni-health-center',
+        'baldevraj-mittal-auditorium',
+        'gate-2',
+      ].includes(destination.id);
 
       if (isPedestrianOnly && !modeConfig?.allowedOnPedestrianSpine) {
         // Find nearest parking to destination
-        const parkingNodes = ['n_gate1_parking'];
-        let bestParkingId = 'n_gate1_parking';
+        const parkingNodes = ['10211981074', 'n_gate1_parking'].filter((id) => Boolean(this.graph.nodes[id]));
+        let bestParkingId = parkingNodes[0] || '10211981074';
         let minParkingDist = Infinity;
 
         for (const pId of parkingNodes) {
@@ -1536,7 +1485,6 @@ export class RoutingService implements IRoutingService {
     const speedKmh = modeConfig?.speedKmh || 4.5;
     const speedMps = (speedKmh * 1000) / 3600;
     const totalDistance = pathResult.distance + (snappedOrigin ? Math.min(snappedOrigin.distanceMeters, 60) : 0);
-    const estimatedMinutes = Math.max(1, Math.round(totalDistance / speedMps / 60));
 
     // Compile exact road path coordinates: concatenate edge.geometry for all path edges
     const compiledCoords: Coordinates[] = [];
@@ -1579,6 +1527,35 @@ export class RoutingService implements IRoutingService {
       }
     }
 
+    // Extend along the real mapped road/footpath segment to the closest snapped access point (no building shortcuts)
+    let extraDestRoadMeters = 0;
+    if (
+      snappedDest &&
+      snappedDest.nearestNode.componentId === 1 &&
+      targetNodeId === destNode.id &&
+      snappedDest.edge.geometry &&
+      snappedDest.edge.geometry.length >= 2 &&
+      !pathResult.edges.some((e) => e.id === snappedDest.edge.id)
+    ) {
+      const segGeom = snappedDest.edge.geometry;
+      const destApproachPts: Coordinates[] =
+        snappedDest.edge.from === destNode.id
+          ? [...segGeom.slice(0, snappedDest.segmentIndex + 1), snappedDest.snappedPoint]
+          : snappedDest.edge.to === destNode.id
+          ? [...segGeom.slice(snappedDest.segmentIndex + 1).reverse(), snappedDest.snappedPoint]
+          : [];
+
+      for (const pt of destApproachPts) {
+        const last = compiledCoords[compiledCoords.length - 1];
+        if (!last || Math.abs(last.lat - pt.lat) > 1e-6 || Math.abs(last.lng - pt.lng) > 1e-6) {
+          if (last) {
+            extraDestRoadMeters += Math.round(this.calculateStraightLineMeters(last, pt));
+          }
+          compiledCoords.push(pt);
+        }
+      }
+    }
+
     // Only attempt direct arrival segment if entrance is confirmed; if pending verification, keep route safely on verified road network
     if (destination.isEntranceConfirmed !== false && destination.roadConnectivityStatus !== 'pending_verification') {
       const effectiveDestCoord = destination.entranceCoordinates || destination.coordinates;
@@ -1600,6 +1577,9 @@ export class RoutingService implements IRoutingService {
       }
     }
 
+    const effectiveTotalDistance = totalDistance + extraDestRoadMeters;
+    const effectiveEstimatedMinutes = Math.max(1, Math.round(effectiveTotalDistance / speedMps / 60));
+
     // Automated Route Quality Check (Requirement 7):
     // Audit that the calculated road path does not intersect any campus building footprint
     const validation = routeQualityService.validateRouteGeometry({
@@ -1607,8 +1587,8 @@ export class RoutingService implements IRoutingService {
       destination,
       mode,
       status: 'available',
-      distanceMeters: totalDistance,
-      estimatedTimeMinutes: estimatedMinutes,
+      distanceMeters: effectiveTotalDistance,
+      estimatedTimeMinutes: effectiveEstimatedMinutes,
       pathCoordinates: compiledCoords,
       instructions: [],
       isVerifiedRoute: true,
@@ -1654,8 +1634,8 @@ export class RoutingService implements IRoutingService {
       mode,
       status: 'available',
       sourceEngine: 'campus_graph',
-      distanceMeters: totalDistance,
-      estimatedTimeMinutes: estimatedMinutes,
+      distanceMeters: effectiveTotalDistance,
+      estimatedTimeMinutes: effectiveEstimatedMinutes,
       pathCoordinates: compiledCoords,
       instructions,
       isVerifiedRoute: true,
