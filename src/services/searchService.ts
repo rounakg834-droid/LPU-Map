@@ -131,6 +131,8 @@ export class SearchService {
       mall: ['unimall'],
       unimall: ['unimall', 'shopping'],
       unipolis: ['unipolis', 'auditorium'],
+      unipolish: ['unipolish', 'uni polish'],
+      'uni polish': ['unipolish'],
       sdm: ['shanti devi mittal auditorium'],
       shanti: ['shanti devi mittal auditorium'],
       'sh. baldevraj mittal auditorium': ['baldevraj-mittal-auditorium', 'sh. baldevraj mittal auditorium'],

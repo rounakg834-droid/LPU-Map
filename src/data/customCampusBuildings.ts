@@ -138,6 +138,16 @@ export const CUSTOM_CAMPUS_BUILDING_SEEDS: CampusBuildingSeed[] = [
     description: 'Admission Block campus building anchored at exact user-supplied geographic coordinates.',
     extraTags: ['admission block', 'admissions', 'admission', 'admin'],
   },
+  {
+    id: 'unipolish',
+    name: 'UniPolish',
+    shortName: 'UniPolish',
+    category: 'commercial',
+    lat: 31.255128377911127,
+    lng: 75.70476591179803,
+    description: 'UniPolish campus location anchored at exact user-supplied geographic coordinates.',
+    extraTags: ['unipolish', 'uni polish', 'uni-polish'],
+  },
 ];
 
 export const CUSTOM_CAMPUS_BUILDINGS: CampusLocation[] = CUSTOM_CAMPUS_BUILDING_SEEDS.map(
