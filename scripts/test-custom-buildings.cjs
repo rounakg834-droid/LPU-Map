@@ -43,17 +43,18 @@ const EXPECTED = [
   { id: 'block-29', searchKey: '29', blockNumber: '29', shortName: 'Block 29', lat: 31.25264793246604, lng: 75.70415441848569 },
   { id: 'admission-block', searchKey: 'Admission Block', shortName: 'Admission Block', name: 'Admission Block', lat: 31.25273735895463, lng: 75.70462648725803 },
   { id: 'unipolish', searchKey: 'UniPolish', shortName: 'UniPolish', name: 'UniPolish', lat: 31.255128377911127, lng: 75.70476591179803 },
+  { id: 'lpu-helipad', searchKey: 'helipad', shortName: 'LPU Helipad', name: 'LPU Helipad', lat: 31.25437770564058, lng: 75.70302563231436 },
 ];
 
 function run() {
-  console.log('Running Custom Campus Buildings (Blocks 55..57, BH5, BH6, Blocks 25..29, Admission Block, UniPolish) Verification...');
+  console.log('Running Custom Campus Buildings (Blocks 55..57, BH5, BH6, Blocks 25..29, Admission Block, UniPolish, LPU Helipad) Verification...');
 
   const { CUSTOM_CAMPUS_BUILDINGS } = loadTranspiledCommonJs('src/data/customCampusBuildings.ts');
   const { CAMPUS_LOCATIONS } = loadTranspiledCommonJs('src/data/locations.ts', {
     './customCampusBuildings': { CUSTOM_CAMPUS_BUILDINGS },
   });
 
-  assert.equal(CUSTOM_CAMPUS_BUILDINGS.length, 14);
+  assert.equal(CUSTOM_CAMPUS_BUILDINGS.length, 15);
 
   for (const exp of EXPECTED) {
     const record = CAMPUS_LOCATIONS.find((l) => l.id === exp.id);

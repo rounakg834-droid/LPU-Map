@@ -308,6 +308,9 @@ export const GoogleCampusMap: React.FC<GoogleCampusMapProps> = ({
       } else if (loc.id === 'unimall') {
         bgColor = '#d97706';
         label = 'UniMall';
+      } else if (loc.id === 'lpu-helipad') {
+        bgColor = '#0369a1';
+        label = 'LPU Helipad';
       } else if (loc.blockNumber) {
         bgColor = '#0284c7';
         label = `Block ${loc.blockNumber}`;

@@ -148,6 +148,16 @@ export const CUSTOM_CAMPUS_BUILDING_SEEDS: CampusBuildingSeed[] = [
     description: 'UniPolish campus location anchored at exact user-supplied geographic coordinates.',
     extraTags: ['unipolish', 'uni polish', 'uni-polish'],
   },
+  {
+    id: 'lpu-helipad',
+    name: 'LPU Helipad',
+    shortName: 'LPU Helipad',
+    category: 'administration',
+    lat: 31.25437770564058,
+    lng: 75.70302563231436,
+    description: 'LPU Helipad campus landing pad anchored at exact user-supplied geographic coordinates.',
+    extraTags: ['lpu helipad', 'helipad', 'heliport', 'landing pad', 'aviation'],
+  },
 ];
 
 export const CUSTOM_CAMPUS_BUILDINGS: CampusLocation[] = CUSTOM_CAMPUS_BUILDING_SEEDS.map(

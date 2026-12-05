@@ -610,6 +610,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         bgColor = '#d97706';
         label = 'UniMall';
         iconSvg = `<svg class="w-3.5 h-3.5 text-white flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/></svg>`;
+      } else if (loc.id === 'lpu-helipad') {
+        bgColor = '#0369a1';
+        label = 'LPU Helipad';
+        iconSvg = `<svg class="w-3.5 h-3.5 text-white flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9"/><path d="M9 8v8M15 8v8M9 12h6"/></svg>`;
       } else if (loc.category === 'administration') {
         bgColor = '#0d9488';
         label = loc.shortName || loc.name;

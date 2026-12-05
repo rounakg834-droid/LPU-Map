@@ -46,6 +46,7 @@ function getPinLabel(loc: CampusLocation): string {
   if (loc.id === 'building-41') return 'B41';
   if (loc.id === 'baldevraj-mittal-auditorium') return 'BMA';
   if (loc.id === 'uni-health-center') return 'HLTH';
+  if (loc.id === 'lpu-helipad') return 'H';
 
   if (loc.blockNumber) {
     // BH-1 -> B1, GH-2 -> G2, Block 34 -> 34

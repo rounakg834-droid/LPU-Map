@@ -394,7 +394,11 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
             ? 'bg-slate-900 text-white shadow-md ring-2 ring-blue-500/50'
             : 'bg-white/90 dark:bg-slate-900/90 text-slate-800 dark:text-slate-100 backdrop-blur-xl shadow-[0_2px_10px_rgba(0,0,0,0.06)] border border-black/[0.06] dark:border-white/[0.08]'
         } flex items-center space-x-1.5 text-[11px] font-medium whitespace-nowrap">
-          <span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-blue-400' : 'bg-slate-500'}"></span>
+          ${
+            loc.id === 'lpu-helipad'
+              ? '<span class="w-3.5 h-3.5 rounded-full bg-sky-600 text-white text-[9px] font-bold flex items-center justify-center">H</span>'
+              : `<span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-blue-400' : 'bg-slate-500'}"></span>`
+          }
           <span>${displayName}</span>
         </div>
       `;

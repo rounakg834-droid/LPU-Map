@@ -133,6 +133,8 @@ export class SearchService {
       unipolis: ['unipolis', 'auditorium'],
       unipolish: ['unipolish', 'uni polish'],
       'uni polish': ['unipolish'],
+      helipad: ['lpu-helipad', 'lpu helipad'],
+      'lpu helipad': ['lpu-helipad', 'lpu helipad'],
       sdm: ['shanti devi mittal auditorium'],
       shanti: ['shanti devi mittal auditorium'],
       'sh. baldevraj mittal auditorium': ['baldevraj-mittal-auditorium', 'sh. baldevraj mittal auditorium'],
