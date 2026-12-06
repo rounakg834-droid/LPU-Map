@@ -29,6 +29,11 @@ import { GeoPosition, RoutePlan } from '../../types/navigation';
 import { PublicCampusEvent } from '../../types/events';
 import { RoadClosure } from '../../types/roadClosure';
 import { LiveLocationShare } from '../../types/locationSharing';
+import {
+  addCampusBoundaryShadeLayers,
+  addCampusBoundaryOutlineLayers,
+  createCampusTerritoryLabelMarkers,
+} from '../../utils/campusBoundaryMapLayers';
 
 interface Campus3DMapProps {
   locations: CampusLocation[];
@@ -96,6 +101,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
   const buildingMarkersRef = useRef<Marker[]>([]);
   const entranceMarkersRef = useRef<Marker[]>([]);
   const closureMarkersRef = useRef<Marker[]>([]);
+  const geofenceLabelsRef = useRef<Marker[]>([]);
 
   const [bearing, setBearing] = useState<number>(-20);
   const [pitch, setPitch] = useState<number>(55);
@@ -176,6 +182,11 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     map.on('pitchstart', handleUserDrag);
 
     map.on('load', () => {
+      // 0. Campus Geofencing Boundary Shade & Territory Labels
+      addCampusBoundaryShadeLayers(map, '-3d');
+      geofenceLabelsRef.current.forEach((m) => m.remove());
+      geofenceLabelsRef.current = createCampusTerritoryLabelMarkers(map);
+
       // Add 3D Building Footprints GeoJSON Source
       map.addSource('campus-footprints', {
         type: 'geojson',
@@ -216,6 +227,9 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
           'fill-extrusion-vertical-gradient': true,
         },
       });
+
+      // 3. Campus Geofencing Perimeter Border (above base extrusions, beneath active route)
+      addCampusBoundaryOutlineLayers(map, '-3d');
 
       // Add Active Route GeoJSON Source with multi-segment styling
       map.addSource('active-route-3d', {
@@ -341,6 +355,8 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     });
 
     return () => {
+      geofenceLabelsRef.current.forEach((m) => m.remove());
+      geofenceLabelsRef.current = [];
       map.remove();
       mapRef.current = null;
     };

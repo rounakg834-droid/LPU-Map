@@ -42,6 +42,7 @@ import { locationSharingService } from './services/locationSharingService';
 import { roadClosureService } from './services/roadClosureService';
 import { offlineService } from './services/offlineService';
 import { locationCorrectionService } from './services/locationCorrectionService';
+import { CampusGeofenceTracker, GeofenceEvaluation } from './services/geofenceService';
 import { isFirebaseConfigured } from './config/firebase';
 import { PublicCampusEvent } from './types/events';
 import { LiveLocationShare } from './types/locationSharing';
@@ -123,6 +124,10 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   // Phase 5 States: Network Offline/Online Status
   const [isOnline, setIsOnline] = useState<boolean>(offlineService.isCurrentlyOnline());
 
+  // Campus Geofencing State (Live GPS only; never triggered by simulated or unavailable fixes)
+  const geofenceTrackerRef = useRef<CampusGeofenceTracker>(new CampusGeofenceTracker());
+  const [geofenceState, setGeofenceState] = useState<GeofenceEvaluation | null>(null);
+
   // Geolocation hook
   const {
     position,
@@ -154,6 +159,33 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   const removeToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  // Evaluate live GPS coordinates against verified OSM Relation 21599790 campus boundary
+  useEffect(() => {
+    if (geoStatus === 'denied' || geoStatus === 'unavailable' || geoStatus === 'insecure_context') {
+      geofenceTrackerRef.current.reset();
+      setGeofenceState(null);
+      return;
+    }
+
+    if (geoStatus !== 'granted' || !position) {
+      return;
+    }
+
+    const nextEval = geofenceTrackerRef.current.evaluatePosition(position, geoStatus);
+    if (!nextEval) {
+      setGeofenceState(null);
+      return;
+    }
+
+    setGeofenceState(nextEval);
+
+    if (nextEval.transition === 'entered') {
+      showToast('You have entered the LPU Campus boundary.', 'success');
+    } else if (nextEval.transition === 'exited') {
+      showToast('You are now outside the LPU Campus boundary.', 'info');
+    }
+  }, [position, geoStatus, showToast]);
 
   // 1. Subscribe to offline/online status (honestly report provider)
   const isInitialNetworkCheck = useRef(true);
@@ -925,9 +957,9 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         />
       )}
 
-      {/* Floating 2D / 3D Mode Selector Pill (Hidden during active Navigation or Preview) */}
+      {/* Floating 2D / 3D Mode Selector Pill & Live Geofence Indicator (Hidden during active Navigation or Preview) */}
       {!isNavigating && !isPreviewing && (
-        <div className="fixed top-28 left-3 sm:left-6 z-20 pointer-events-auto">
+        <div className="fixed top-28 left-3 sm:left-6 z-20 pointer-events-auto flex flex-col items-start gap-2">
           <MapModeToggle
             mode={mapMode}
             onChangeMode={handleToggleMapMode}
@@ -936,6 +968,29 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
               showToast('3D campus base is paused while the 2D geographic base map is being verified.', 'info');
             }}
           />
+          {geofenceState && (
+            <div
+              data-testid="campus-geofence-pill"
+              className={`px-3 py-1 rounded-full text-[11px] font-semibold backdrop-blur-xl border shadow-sm flex items-center gap-1.5 ${
+                geofenceState.zone === 'inside'
+                  ? 'bg-emerald-50/95 text-emerald-900 border-emerald-200 dark:bg-emerald-950/85 dark:text-emerald-200 dark:border-emerald-800/60'
+                  : geofenceState.zone === 'outside'
+                  ? 'bg-slate-900/90 text-slate-100 border-slate-700/80'
+                  : 'bg-amber-50/95 text-amber-900 border-amber-200 dark:bg-amber-950/85 dark:text-amber-200 dark:border-amber-800/60'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  geofenceState.zone === 'inside'
+                    ? 'bg-emerald-500'
+                    : geofenceState.zone === 'outside'
+                    ? 'bg-slate-400'
+                    : 'bg-amber-500'
+                }`}
+              />
+              <span>{geofenceState.statusLabel}</span>
+            </div>
+          )}
         </div>
       )}
 

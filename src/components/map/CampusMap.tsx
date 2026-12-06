@@ -26,6 +26,11 @@ import { RoadClosure } from '../../types/roadClosure';
 import { LiveLocationShare } from '../../types/locationSharing';
 import { authService } from '../../services/authService';
 import { osmBuildingsService } from '../../services/osmBuildingsService';
+import {
+  addCampusBoundaryShadeLayers,
+  addCampusBoundaryOutlineLayers,
+  createCampusTerritoryLabelMarkers,
+} from '../../utils/campusBoundaryMapLayers';
 
 // OpenFreeMap Liberty Vector Style URL
 export const OPENFREEMAP_LIBERTY_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -128,6 +133,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   const eventMarkersRef = useRef<Marker[]>([]);
   const friendMarkerRef = useRef<Marker | null>(null);
   const closureMarkersRef = useRef<Marker[]>([]);
+  const geofenceLabelsRef = useRef<Marker[]>([]);
 
   const [bearing, setBearing] = useState<number>(0);
   const [zoom, setZoom] = useState<number>(17);
@@ -197,6 +203,11 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     const setupLayers = () => {
       if (isStyleConfigured) return;
       isStyleConfigured = true;
+
+      // 0. Campus Geofencing Boundary Shade & Territory Labels
+      addCampusBoundaryShadeLayers(map);
+      geofenceLabelsRef.current.forEach((m) => m.remove());
+      geofenceLabelsRef.current = createCampusTerritoryLabelMarkers(map);
 
       // A. OSM Highways Source & Layers
       const highwaysGeoJson = osmBuildingsService.getHighwaysGeoJson();
@@ -367,6 +378,9 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         });
       }
 
+      // Campus Geofencing Perimeter Border (above ground polygons, beneath active route)
+      addCampusBoundaryOutlineLayers(map);
+
       // C. Active Turn-by-Turn Route Source & Layers
       if (!map.getSource('active-route')) {
         map.addSource('active-route', {
@@ -526,6 +540,8 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     });
 
     return () => {
+      geofenceLabelsRef.current.forEach((m) => m.remove());
+      geofenceLabelsRef.current = [];
       map.remove();
       mapRef.current = null;
     };

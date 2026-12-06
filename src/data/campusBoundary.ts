@@ -532,3 +532,89 @@ export const LPU_CAMPUS_BOUNDARY_LATLNG: [number, number][] = [
     75.7068774
   ]
 ];
+
+export interface CampusTerritoryLabel {
+  id: string;
+  text: 'LPU Campus' | 'Outside Campus';
+  variant: 'inside' | 'outside';
+  coords: [number, number]; // [lng, lat]
+}
+
+function getSignedRingArea(ring: number[][]): number {
+  let area = 0;
+  for (let i = 0; i < ring.length - 1; i++) {
+    area += (ring[i + 1][0] - ring[i][0]) * (ring[i + 1][1] + ring[i][1]);
+  }
+  return area / 2;
+}
+
+function normalizeRingWinding(ring: number[][], clockwise: boolean): number[][] {
+  const closed =
+    ring.length > 0 &&
+    ring[0][0] === ring[ring.length - 1][0] &&
+    ring[0][1] === ring[ring.length - 1][1]
+      ? ring.map((pt) => [pt[0], pt[1]])
+      : [...ring.map((pt) => [pt[0], pt[1]]), [ring[0][0], ring[0][1]]];
+  const isClockwise = getSignedRingArea(closed) > 0;
+  return isClockwise === clockwise ? closed : [...closed].reverse();
+}
+
+/**
+ * Inverted GeoJSON polygon covering the surrounding area outside the verified
+ * LPU campus boundary (world outer ring with campus boundary punched as a hole).
+ */
+export const LPU_CAMPUS_OUTSIDE_MASK_GEOJSON: CampusBoundaryGeoJSON = {
+  type: 'Feature',
+  properties: {
+    name: 'Area Outside LPU Campus',
+    osmRelationId: LPU_CAMPUS_BOUNDARY_GEOJSON.properties.osmRelationId,
+    areaAcres: LPU_CAMPUS_BOUNDARY_GEOJSON.properties.areaAcres,
+    verifiedSource: LPU_CAMPUS_BOUNDARY_GEOJSON.properties.verifiedSource,
+  },
+  geometry: {
+    type: 'Polygon',
+    coordinates: [
+      normalizeRingWinding(
+        [
+          [-180, -85],
+          [180, -85],
+          [180, 85],
+          [-180, 85],
+          [-180, -85],
+        ],
+        false
+      ),
+      normalizeRingWinding(LPU_CAMPUS_BOUNDARY_GEOJSON.geometry.coordinates[0], true),
+    ],
+  },
+};
+
+/**
+ * Geographically anchored territory labels verifying campus vs outside grounds.
+ */
+export const CAMPUS_TERRITORY_LABELS: CampusTerritoryLabel[] = [
+  {
+    id: 'territory-label-inside-lpu',
+    text: 'LPU Campus',
+    variant: 'inside',
+    coords: [75.7042, 31.2539],
+  },
+  {
+    id: 'territory-label-outside-west',
+    text: 'Outside Campus',
+    variant: 'outside',
+    coords: [75.6989, 31.2536],
+  },
+  {
+    id: 'territory-label-outside-east',
+    text: 'Outside Campus',
+    variant: 'outside',
+    coords: [75.7078, 31.2525],
+  },
+  {
+    id: 'territory-label-outside-north',
+    text: 'Outside Campus',
+    variant: 'outside',
+    coords: [75.7045, 31.2598],
+  },
+];
