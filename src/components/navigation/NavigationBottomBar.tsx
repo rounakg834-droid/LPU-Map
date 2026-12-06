@@ -106,9 +106,9 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
       : 'text-emerald-800 bg-emerald-50 border-emerald-200';
 
   return (
-    <>
+    <div className="fixed bottom-2.5 sm:bottom-4 inset-x-3 sm:inset-x-auto sm:left-6 sm:w-[400px] z-40 pointer-events-none flex flex-col gap-2.5 pb-safe-bottom select-none">
       {/* Floating Re-centre & Orientation Controls (Android >=44px tap targets) */}
-      <div className="fixed bottom-36 sm:bottom-36 inset-x-3 sm:inset-x-auto sm:left-6 sm:w-[400px] z-40 pointer-events-none flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onRecenter}
@@ -138,8 +138,8 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
       </div>
 
       {/* Google Maps Compact Bottom Navigation Bar */}
-      <div className="fixed bottom-2.5 sm:bottom-4 inset-x-3 sm:inset-x-auto sm:left-6 sm:w-[400px] z-40 pointer-events-auto pb-safe-bottom select-none animate-in slide-in-from-bottom-4 duration-300">
-        <div className="bg-white/98 backdrop-blur-2xl rounded-2xl shadow-[0_10px_40px_rgba(0,0,0,0.18)] border border-slate-200/90 px-3.5 sm:px-4 py-2.5 sm:py-3 space-y-2">
+      <div className="pointer-events-auto animate-in slide-in-from-bottom-4 duration-300">
+        <div className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-[0_10px_40px_rgba(0,0,0,0.18)] border border-slate-200/90 px-3.5 sm:px-4 py-2.5 sm:py-3 space-y-2">
           {/* Navigation Status & GPS/Recalculation Alert Strip */}
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span
@@ -277,6 +277,6 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
           </div>
         </div>
       </div>
-    </>
+    </div>
   );
 };

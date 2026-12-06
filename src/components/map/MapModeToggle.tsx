@@ -39,7 +39,7 @@ export const MapModeToggle: React.FC<MapModeToggleProps> = ({
         <span>2D</span>
       </button>
 
-      {/* 3D Explore Mode (Disabled for now per plan: Clean 2D Base First) */}
+      {/* 3D Explore Mode */}
       <button
         type="button"
         onClick={() => {
@@ -56,12 +56,16 @@ export const MapModeToggle: React.FC<MapModeToggleProps> = ({
             ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
             : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white active:scale-95'
         }`}
-        title="3D Campus Base: Paused while 2D geographic base map foundation is being established"
+        title={
+          is3DDisabled
+            ? '3D Campus View requires WebGL support'
+            : '3D Campus View: Extruded buildings, tilted navigation & Robo Park 3D landmark'
+        }
       >
         <Box className="w-3.5 h-3.5" />
         <span>3D</span>
         {is3DDisabled && (
-          <span className="text-[9px] font-bold text-amber-500 tracking-tight uppercase">Paused</span>
+          <span className="text-[9px] font-bold text-amber-500 tracking-tight uppercase">No WebGL</span>
         )}
       </button>
 

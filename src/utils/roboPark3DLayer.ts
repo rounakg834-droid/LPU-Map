@@ -410,6 +410,8 @@ export function createRoboPark3DLayer(
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let repaintTimer: ReturnType<typeof setTimeout> | null = null;
+  let isRemoved = false;
 
   return {
     id: ROBO_PARK_3D_LAYER_ID,
@@ -417,6 +419,8 @@ export function createRoboPark3DLayer(
     renderingMode: '3d',
 
     onAdd(_map: MapLibreMap, gl: WebGL2RenderingContext) {
+      isRemoved = false;
+      if (gl.isContextLost()) return;
       const vsSource = `
         uniform mat4 u_matrix;
         uniform float u_headAngle;
@@ -520,7 +524,7 @@ export function createRoboPark3DLayer(
     },
 
     render(gl: WebGL2RenderingContext, options: CustomRenderMethodInput) {
-      if (!program || vertexCount === 0 || !uMatrixLoc) return;
+      if (isRemoved || !program || vertexCount === 0 || !uMatrixLoc || gl.isContextLost()) return;
 
       const zoom = mapInstance.getZoom();
       // Zoom-responsive sculptural height (10m..26m) stays clear of nearby roads (30m away)
@@ -584,21 +588,39 @@ export function createRoboPark3DLayer(
       if (aColorLoc >= 0) gl.disableVertexAttribArray(aColorLoc);
       if (aMetaLoc >= 0) gl.disableVertexAttribArray(aMetaLoc);
 
-      // Gently animate head turn & eye light only when statue is inside current viewport
-      if (!prefersReducedMotion && zoom >= 14) {
+      // Gently animate head turn & eye light only when statue is inside current viewport,
+      // throttled cleanly to prevent mobile GPU/battery saturation during static viewing.
+      if (!prefersReducedMotion && !isRemoved && zoom >= 14) {
         const bounds = mapInstance.getBounds();
-        if (bounds && bounds.contains([coords.lng, coords.lat])) {
-          mapInstance.triggerRepaint();
+        if (bounds && bounds.contains([coords.lng, coords.lat]) && repaintTimer === null) {
+          const intervalMs = zoom >= 17 ? 30 : 60;
+          repaintTimer = setTimeout(() => {
+            repaintTimer = null;
+            if (!isRemoved) {
+              try {
+                mapInstance.triggerRepaint();
+              } catch {
+                // Map removed while timer pending
+              }
+            }
+          }, intervalMs);
         }
       }
     },
 
     onRemove(_map: MapLibreMap, gl: WebGL2RenderingContext) {
-      if (posBuffer) gl.deleteBuffer(posBuffer);
-      if (normBuffer) gl.deleteBuffer(normBuffer);
-      if (colorBuffer) gl.deleteBuffer(colorBuffer);
-      if (metaBuffer) gl.deleteBuffer(metaBuffer);
-      if (program) gl.deleteProgram(program);
+      isRemoved = true;
+      if (repaintTimer !== null) {
+        clearTimeout(repaintTimer);
+        repaintTimer = null;
+      }
+      if (!gl.isContextLost()) {
+        if (posBuffer) gl.deleteBuffer(posBuffer);
+        if (normBuffer) gl.deleteBuffer(normBuffer);
+        if (colorBuffer) gl.deleteBuffer(colorBuffer);
+        if (metaBuffer) gl.deleteBuffer(metaBuffer);
+        if (program) gl.deleteProgram(program);
+      }
       posBuffer = null;
       normBuffer = null;
       colorBuffer = null;

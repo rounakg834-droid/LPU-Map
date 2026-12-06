@@ -79,7 +79,7 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
 
   return (
     <div className="fixed z-40 inset-x-3 bottom-3 sm:bottom-5 sm:inset-x-auto sm:left-6 sm:w-[420px] pointer-events-auto select-none animate-in slide-in-from-bottom-4 duration-300">
-      <div className="bg-white/98 dark:bg-slate-900/98 backdrop-blur-2xl rounded-3xl shadow-[0_15px_50px_rgba(0,0,0,0.2)] border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 flex flex-col gap-3.5 max-h-[85vh] overflow-hidden">
+      <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-3xl shadow-[0_15px_50px_rgba(0,0,0,0.2)] border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 flex flex-col gap-3.5 max-h-[85vh] overflow-hidden">
         {/* Header: Origin -> Destination + Dismiss */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800/80 pb-3">
           <div className="flex-1 min-w-0 space-y-1">

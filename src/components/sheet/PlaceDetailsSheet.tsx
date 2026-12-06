@@ -140,8 +140,8 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
         /* Mobile: Responsive bottom sheet */
         inset-x-0 bottom-0 rounded-t-3xl border-t
         ${isExpanded ? 'h-[78dvh] max-h-[82dvh]' : 'h-[30dvh] min-h-[220px] max-h-[34dvh]'}
-        /* Desktop: Compact 380px floating side panel on the left */
-        md:top-20 md:left-5 md:bottom-auto md:inset-x-auto md:w-[380px] md:h-auto md:max-h-[calc(100dvh-6.5rem)] md:rounded-3xl md:border
+        /* Desktop: Compact 380px floating side panel on the left below MapModeToggle */
+        md:top-44 md:left-5 md:bottom-auto md:inset-x-auto md:w-[380px] md:h-auto md:max-h-[calc(100dvh-12rem)] md:rounded-3xl md:border
       `}
     >
       {/* Draggable Drag Handle (Mobile touch bar with swipe listeners) */}
@@ -187,8 +187,8 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
           {/* Building Title & Verification Pills */}
           <div className="flex-1 min-w-0 space-y-0.5">
             <div className="flex flex-wrap items-center gap-1">
-              <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.2 rounded-md">
-                {location.category.replace('_', ' ')}
+              <span className="text-[10px] font-semibold capitalize text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.2 rounded-md">
+                {location.category.replace(/_/g, ' ')}
               </span>
               {location.blockNumber && (
                 <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.2 rounded-md">
@@ -202,7 +202,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
               {location.name}
             </h2>
 
-            <p className="text-[11px] text-slate-500 line-clamp-1 leading-snug">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 leading-snug">
               {location.description}
             </p>
           </div>
@@ -228,7 +228,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
       </div>
 
       {/* Main Action Bar (Directions, Save, Share, GPS Fix) */}
-      <div className="px-4 py-2.5 sm:px-5 flex items-center gap-2 overflow-x-auto border-b border-slate-100 dark:border-slate-800/80 no-scrollbar flex-shrink-0">
+      <div className="px-4 py-2.5 sm:px-5 flex items-center gap-1.5 sm:gap-2 overflow-x-auto border-b border-slate-100 dark:border-slate-800/80 no-scrollbar flex-shrink-0">
         <button
           onClick={() => {
             if (!location.coordinates) {
@@ -243,7 +243,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
             }
           }}
           disabled={!location.coordinates}
-          className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition active:scale-95 whitespace-nowrap shadow-sm ${
+          className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold transition active:scale-95 whitespace-nowrap shadow-sm ${
             !location.coordinates
               ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
               : showDirections
@@ -263,7 +263,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
               isSaved ? 'info' : 'success'
             );
           }}
-          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold transition active:scale-95 whitespace-nowrap ${
+          className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold transition active:scale-95 whitespace-nowrap ${
             isSaved
               ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700'
               : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80'
@@ -275,7 +275,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
 
         <button
           onClick={handleShare}
-          className="flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 transition active:scale-95 whitespace-nowrap"
+          className="flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 transition active:scale-95 whitespace-nowrap"
         >
           <Share2 className="w-3.5 h-3.5" />
           <span>Share</span>
@@ -284,7 +284,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
         {onAddEvent && (
           <button
             onClick={() => onAddEvent(location.id)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100/80 transition active:scale-95 whitespace-nowrap"
+            className="flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100/80 transition active:scale-95 whitespace-nowrap"
           >
             <Sparkles className="w-3.5 h-3.5 text-purple-600" />
             <span>Add Event</span>
@@ -294,7 +294,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
         {location.coordinates && (
           <button
             onClick={copyCoordinates}
-            className="flex items-center gap-1 px-3 py-2 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 transition active:scale-95 whitespace-nowrap"
+            className="flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 transition active:scale-95 whitespace-nowrap"
             title="Copy coordinates"
           >
             {copiedCoords ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <MapPin className="w-3.5 h-3.5" />}
@@ -574,7 +574,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
             About this Facility
           </h3>
-          <p className="text-xs text-slate-700 leading-relaxed">
+          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
             {location.description}
           </p>
         </div>

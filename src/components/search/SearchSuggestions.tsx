@@ -23,7 +23,7 @@ export const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
   const isQuerying = query.trim().length > 0;
 
   return (
-    <div className="absolute top-full left-0 right-0 mt-2 bg-white/98 backdrop-blur-xl rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden max-h-[70dvh] flex flex-col z-50 animate-in fade-in slide-in-from-top-2">
+    <div className="absolute top-full left-0 right-0 mt-2 bg-white/95 backdrop-blur-xl rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden max-h-[70dvh] flex flex-col z-50 animate-in fade-in slide-in-from-top-2">
       {/* Search results list */}
       {isQuerying ? (
         <div className="overflow-y-auto divide-y divide-slate-100/80">

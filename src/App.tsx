@@ -484,10 +484,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       setIsNorthUp(false);
       startTracking();
       void requestOrientationPermission();
-      // Ensure clean 2D navigation mode while 3D base is paused
-      if (mapMode === '3d') {
-        setMapMode('2d');
-      }
+      // Preserve active 2D, 3D, or Google map mode cleanly during live navigation
       // Spoken departure guidance
       voiceNavigationService.resetNavigationState();
       voiceNavigationService.announceDeparture(plan.instructions?.[0]);
@@ -1069,6 +1066,13 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           onOpenShareModal={() => setIsShareModalOpen(true)}
           onOpenEmergencyModal={() => setIsEmergencyModalOpen(true)}
           onOpenEventsModal={() => setIsEventsListModalOpen(true)}
+          onFallbackTo2D={() => {
+            setMapMode('2d');
+            showToast('Switched to verified 2D campus map', 'info');
+          }}
+          isBottomSheetOpen={Boolean(
+            selectedLocation || selectedEvent || isPreviewing || (friendShare && isFriendSheetOpen)
+          )}
         />
       ) : (
         <CampusMap
@@ -1104,9 +1108,13 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         />
       )}
 
-      {/* Floating 2D / 3D Mode Selector Pill & Live Geofence Indicator (Hidden during active Navigation or Preview) */}
-      {!isNavigating && !isPreviewing && (
-        <div className="fixed top-28 left-3 sm:left-6 z-20 pointer-events-auto flex flex-col items-start gap-2">
+      {/* Floating 2D / 3D Mode Selector Pill & Live Geofence Indicator (Accessible during idle & route preview; hidden during active Navigation) */}
+      {!isNavigating && (
+        <div
+          className={`fixed ${
+            isPreviewing ? 'top-3 left-3 sm:top-5 sm:left-6' : 'top-28 left-3 sm:left-6'
+          } z-20 pointer-events-auto flex flex-col items-start gap-2`}
+        >
           <MapModeToggle
             mode={mapMode}
             onChangeMode={handleToggleMapMode}
@@ -1227,7 +1235,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       {/* Accuracy-Aware Arrival Dialog / Card (Requirement 10) */}
       {isNavigating && hasArrived && activeRoute && (
         <div className="fixed top-3 sm:top-6 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[420px] z-50 pointer-events-auto animate-in slide-in-from-top-4 duration-300">
-          <div className="p-4 sm:p-5 rounded-3xl bg-slate-900/98 backdrop-blur-xl border border-emerald-500/50 shadow-2xl text-white space-y-3.5">
+          <div className="p-4 sm:p-5 rounded-3xl bg-slate-900/95 backdrop-blur-xl border border-emerald-500/50 shadow-2xl text-white space-y-3.5">
             <div className="flex items-start gap-3.5">
               <div className="w-12 h-12 rounded-2xl bg-emerald-500 text-slate-950 flex items-center justify-center flex-shrink-0 shadow-lg shadow-emerald-500/30">
                 <Check className="w-6 h-6 stroke-[3]" />
@@ -1540,8 +1548,8 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         }}
       />
 
-      {/* Notification Toast Stack */}
-      <div className="fixed top-20 inset-x-0 z-50 pointer-events-none flex flex-col items-center space-y-2 px-4">
+      {/* Notification Toast Stack (Bottom-safe on mobile so MapModeToggle stays clickable) */}
+      <div className="fixed bottom-24 sm:bottom-auto sm:top-20 inset-x-0 z-50 pointer-events-none flex flex-col items-center space-y-2 px-4">
         {toasts.map((toast) => (
           <div key={toast.id} className="pointer-events-auto w-full max-w-sm">
             <Toast {...toast} />
