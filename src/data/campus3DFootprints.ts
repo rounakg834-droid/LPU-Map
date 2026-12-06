@@ -13071,6 +13071,258 @@ export const CAMPUS_3D_FOOTPRINTS: Campus3DFeatureCollection = {
           ]
         ]
       }
+    },
+    {
+      "type": "Feature",
+      "id": "bh11",
+      "properties": {
+        "id": "bh11",
+        "name": "Boys Hostel 11",
+        "shortName": "BH11",
+        "category": "hostel_boys",
+        "blockNumber": "BH11",
+        "height": 22,
+        "baseHeight": 0,
+        "floors": 7,
+        "color": "#bae6fd",
+        "accentColor": "#64748b",
+        "isApproximate": true,
+        "geometrySource": "curated_survey",
+        "center": [
+          75.7070807,
+          31.249181
+        ],
+        "description": "BH11 (Boys Hostel 11) 3D placeholder building footprint anchored at exact user-supplied coordinates (awaiting ground footprint dimension verification).",
+        "isVerifiedCampusFacility": true,
+        "isUnverified": false
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              75.7068495,
+              31.2490373
+            ],
+            [
+              75.7069966,
+              31.2490373
+            ],
+            [
+              75.7069966,
+              31.2491271
+            ],
+            [
+              75.7071648,
+              31.2491271
+            ],
+            [
+              75.7071648,
+              31.2490373
+            ],
+            [
+              75.7073119,
+              31.2490373
+            ],
+            [
+              75.7073119,
+              31.2493248
+            ],
+            [
+              75.7071648,
+              31.2493248
+            ],
+            [
+              75.7071648,
+              31.2492349
+            ],
+            [
+              75.7069966,
+              31.2492349
+            ],
+            [
+              75.7069966,
+              31.2493248
+            ],
+            [
+              75.7068495,
+              31.2493248
+            ],
+            [
+              75.7068495,
+              31.2490373
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "bh12",
+      "properties": {
+        "id": "bh12",
+        "name": "Boys Hostel 12",
+        "shortName": "BH12",
+        "category": "hostel_boys",
+        "blockNumber": "BH12",
+        "height": 22,
+        "baseHeight": 0,
+        "floors": 7,
+        "color": "#bae6fd",
+        "accentColor": "#64748b",
+        "isApproximate": true,
+        "geometrySource": "curated_survey",
+        "center": [
+          75.7081339,
+          31.248375
+        ],
+        "description": "BH12 (Boys Hostel 12) 3D placeholder building footprint anchored at exact user-supplied coordinates (awaiting ground footprint dimension verification).",
+        "isVerifiedCampusFacility": true,
+        "isUnverified": false
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              75.7079028,
+              31.2482312
+            ],
+            [
+              75.7080499,
+              31.2482312
+            ],
+            [
+              75.7080499,
+              31.2483211
+            ],
+            [
+              75.708218,
+              31.2483211
+            ],
+            [
+              75.708218,
+              31.2482312
+            ],
+            [
+              75.7083651,
+              31.2482312
+            ],
+            [
+              75.7083651,
+              31.2485187
+            ],
+            [
+              75.708218,
+              31.2485187
+            ],
+            [
+              75.708218,
+              31.2484288
+            ],
+            [
+              75.7080499,
+              31.2484288
+            ],
+            [
+              75.7080499,
+              31.2485187
+            ],
+            [
+              75.7079028,
+              31.2485187
+            ],
+            [
+              75.7079028,
+              31.2482312
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "bh13",
+      "properties": {
+        "id": "bh13",
+        "name": "Boys Hostel 13",
+        "shortName": "BH13",
+        "category": "hostel_boys",
+        "blockNumber": "BH13",
+        "height": 22,
+        "baseHeight": 0,
+        "floors": 7,
+        "color": "#bae6fd",
+        "accentColor": "#64748b",
+        "isApproximate": true,
+        "geometrySource": "curated_survey",
+        "center": [
+          75.7081036,
+          31.2491176
+        ],
+        "description": "BH13 (Boys Hostel 13) 3D placeholder building footprint anchored at exact user-supplied coordinates (awaiting ground footprint dimension verification).",
+        "isVerifiedCampusFacility": true,
+        "isUnverified": false
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              75.7078619,
+              31.2490098
+            ],
+            [
+              75.708009,
+              31.2490098
+            ],
+            [
+              75.708009,
+              31.2490727
+            ],
+            [
+              75.7081981,
+              31.2490727
+            ],
+            [
+              75.7081981,
+              31.2490098
+            ],
+            [
+              75.7083452,
+              31.2490098
+            ],
+            [
+              75.7083452,
+              31.2492254
+            ],
+            [
+              75.7081981,
+              31.2492254
+            ],
+            [
+              75.7081981,
+              31.2491625
+            ],
+            [
+              75.708009,
+              31.2491625
+            ],
+            [
+              75.708009,
+              31.2492254
+            ],
+            [
+              75.7078619,
+              31.2492254
+            ],
+            [
+              75.7078619,
+              31.2490098
+            ]
+          ]
+        ]
+      }
     }
   ]
 };

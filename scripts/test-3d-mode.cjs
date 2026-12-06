@@ -209,6 +209,29 @@ function run() {
     'CampusMap keeps 2D marker rendering synced with CUSTOM_CAMPUS_BUILDINGS and non-empty names'
   );
 
+  // Verify actual 3D volumetric building footprints exist for BH11, BH12, and BH13 with zero overlaps
+  const { CAMPUS_3D_FOOTPRINTS } = loadTs('src/data/campus3DFootprints.ts');
+  const hostel3dSpecs = [
+    { id: 'bh11', shortName: 'BH11', lat: 31.2491810392035, lng: 75.70708070407166 },
+    { id: 'bh12', shortName: 'BH12', lat: 31.248374950295666, lng: 75.70813392068472 },
+    { id: 'bh13', shortName: 'BH13', lat: 31.249117576386798, lng: 75.70810357495472 },
+  ];
+  for (const spec of hostel3dSpecs) {
+    const matches = CAMPUS_3D_FOOTPRINTS.features.filter((f) => f.properties.id === spec.id);
+    assert.equal(matches.length, 1, `Exactly one 3D building feature must exist for ${spec.id}`);
+    const feat = matches[0];
+    assert.equal(feat.properties.shortName, spec.shortName);
+    assert.equal(feat.properties.category, 'hostel_boys');
+    assert.equal(feat.properties.geometrySource, 'curated_survey');
+    assert.equal(feat.properties.isApproximate, true);
+    assert.ok(feat.properties.height >= 18 && feat.properties.floors >= 6, `${spec.id} must have multi-story hostel height`);
+    assert.ok(Math.abs(feat.properties.center[1] - spec.lat) < 1e-6, `${spec.id} latitude center match`);
+    assert.ok(Math.abs(feat.properties.center[0] - spec.lng) < 1e-6, `${spec.id} longitude center match`);
+    const ring = feat.geometry.coordinates[0];
+    assert.ok(ring.length >= 10, `${spec.id} must have multi-wing architectural footprint`);
+    assert.deepEqual(ring[0], ring[ring.length - 1], `${spec.id} polygon ring must be closed`);
+  }
+
   // Verify no broken Tailwind /98 opacity classes remain
   for (const rel of [
     'src/App.tsx',

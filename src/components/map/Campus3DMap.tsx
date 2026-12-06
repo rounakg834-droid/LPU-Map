@@ -1046,9 +1046,9 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
 
     if (!selectedLocation || !selectedLocation.coordinates) return;
 
-    const matchedFeature = !CUSTOM_BUILDING_IDS.has(selectedLocation.id)
-      ? CAMPUS_3D_FOOTPRINTS.features.find((f) => f.properties.id === selectedLocation.id)
-      : undefined;
+    const matchedFeature = CAMPUS_3D_FOOTPRINTS.features.find(
+      (f) => f.properties.id === selectedLocation.id
+    );
 
     const targetCoords: [number, number] =
       selectedLocation.entranceCoordinates && matchedFeature
@@ -1058,6 +1058,8 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
           ]
         : selectedLocation.entranceCoordinates
         ? [selectedLocation.entranceCoordinates.lng, selectedLocation.entranceCoordinates.lat]
+        : CUSTOM_BUILDING_IDS.has(selectedLocation.id)
+        ? [selectedLocation.coordinates.lng, selectedLocation.coordinates.lat]
         : matchedFeature
         ? matchedFeature.properties.center
         : [selectedLocation.coordinates.lng, selectedLocation.coordinates.lat];
