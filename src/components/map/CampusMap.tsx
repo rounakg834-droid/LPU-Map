@@ -638,6 +638,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         bgColor = '#0ea5e9';
         label = 'UniPolish';
         iconSvg = `<svg class="w-3 h-3 text-white flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`;
+      } else if (loc.id === 'robo-park') {
+        bgColor = '#334155';
+        label = 'Robo Park LPU';
+        iconSvg = `<svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none"><line x1="12" y1="2" x2="12" y2="5" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="2" r="1.4" fill="#38bdf8"/><rect x="4" y="5" width="16" height="13" rx="4.5" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.3"/><rect x="6.5" y="8" width="11" height="5.5" rx="2.5" fill="#0f172a"/><circle cx="9.6" cy="10.7" r="1.35" fill="#7dd3fc"/><circle cx="14.4" cy="10.7" r="1.35" fill="#7dd3fc"/><path d="M9.2 15.2c1.1 1 4.5 1 5.6 0" stroke="#0284c7" stroke-width="1.4" stroke-linecap="round"/><rect x="8.5" y="18.2" width="7" height="3" rx="1" fill="#cbd5e1"/></svg>`;
       } else if (loc.blockNumber) {
         const isBoysHostel = loc.category === 'hostel_boys';
         bgColor = isBoysHostel ? '#0284c7' : '#2563eb';

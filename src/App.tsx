@@ -43,6 +43,7 @@ import { roadClosureService } from './services/roadClosureService';
 import { offlineService } from './services/offlineService';
 import { locationCorrectionService } from './services/locationCorrectionService';
 import { CampusGeofenceTracker, GeofenceEvaluation } from './services/geofenceService';
+import { isWebGLSupported } from './utils/webglSupport';
 import { isFirebaseConfigured } from './config/firebase';
 import { PublicCampusEvent } from './types/events';
 import { LiveLocationShare } from './types/locationSharing';
@@ -431,10 +432,11 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   );
 
   // Handle 2D / 3D / Google Map Mode Transition
+  const is3DAvailable = useMemo(() => isWebGLSupported(), []);
   const handleToggleMapMode = useCallback(
     (newMode: MapDisplayMode) => {
-      if (newMode === '3d') {
-        showToast('3D campus base is paused while the 2D geographic base map is being verified.', 'info');
+      if (newMode === '3d' && !is3DAvailable) {
+        showToast('WebGL 3D view is unavailable on this device. Using 2D campus map.', 'info');
         return;
       }
       setMapMode(newMode);
@@ -447,11 +449,13 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
 
       if (newMode === 'google') {
         showToast('🌐 Google Maps Platform: Official roads, labels & Compute Routes API', 'info');
+      } else if (newMode === '3d') {
+        showToast('🏙️ 3D Campus View: Extruded buildings & Robo Park 3D robot landmark', 'info');
       } else {
         showToast('🗺️ MapLibre + OpenStreetMap: Valhalla road routing with verified campus fallback', 'info');
       }
     },
-    [showToast, isPreviewing, previewDestination, userCoords, selectedNavMode, startTracking, requestPreviewRoute]
+    [showToast, is3DAvailable, isPreviewing, previewDestination, userCoords, selectedNavMode, startTracking, requestPreviewRoute]
   );
 
   // Start live GPS navigation along calculated route (State B: Active Navigation)
@@ -1106,9 +1110,9 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           <MapModeToggle
             mode={mapMode}
             onChangeMode={handleToggleMapMode}
-            is3DDisabled={true}
+            is3DDisabled={!is3DAvailable}
             on3DDisabledClick={() => {
-              showToast('3D campus base is paused while the 2D geographic base map is being verified.', 'info');
+              showToast('WebGL 3D view is unavailable on this device.', 'info');
             }}
           />
           {geofenceState && (

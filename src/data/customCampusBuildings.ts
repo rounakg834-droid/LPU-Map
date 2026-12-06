@@ -158,6 +158,16 @@ export const CUSTOM_CAMPUS_BUILDING_SEEDS: CampusBuildingSeed[] = [
     description: 'LPU Helipad campus landing pad anchored at exact user-supplied geographic coordinates.',
     extraTags: ['lpu helipad', 'helipad', 'heliport', 'landing pad', 'aviation'],
   },
+  {
+    id: 'robo-park',
+    name: 'Robo Park LPU',
+    shortName: 'Robo Park LPU',
+    category: 'auditorium_events',
+    lat: 31.253498454713018,
+    lng: 75.7033418933945,
+    description: 'Robo Park LPU landmark featuring a friendly metallic silver 3D retro-futuristic robot sculpture.',
+    extraTags: ['robo park', 'robo park lpu', 'robot', 'robot park', 'sculpture', 'statue', 'landmark'],
+  },
 ];
 
 export const CUSTOM_CAMPUS_BUILDINGS: CampusLocation[] = CUSTOM_CAMPUS_BUILDING_SEEDS.map(

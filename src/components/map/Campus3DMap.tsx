@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { LPU_CAMPUS_CENTER, LPU_CAMPUS_BOUNDS } from '../../data/campusBounds';
 import { CAMPUS_3D_FOOTPRINTS } from '../../data/campus3DFootprints';
+import { CUSTOM_CAMPUS_BUILDINGS } from '../../data/customCampusBuildings';
 import { campusRouteGraph } from '../../data/campusRouteGraph';
 import { CampusLocation, LocationCategory } from '../../types/location';
 import { GeoPosition, RoutePlan } from '../../types/navigation';
@@ -34,6 +35,7 @@ import {
   addCampusBoundaryOutlineLayers,
   createCampusTerritoryLabelMarkers,
 } from '../../utils/campusBoundaryMapLayers';
+import { createRoboPark3DLayer, ROBO_PARK_3D_LAYER_ID } from '../../utils/roboPark3DLayer';
 
 interface Campus3DMapProps {
   locations: CampusLocation[];
@@ -290,6 +292,26 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         },
       });
 
+      // Robo Park LPU 3D Robot Sculpture Landmark Layer (WebGL 3D custom mesh, zero external 3D libs)
+      const roboParkSeed = CUSTOM_CAMPUS_BUILDINGS.find((b) => b.id === 'robo-park');
+      if (roboParkSeed?.coordinates && !map.getLayer(ROBO_PARK_3D_LAYER_ID)) {
+        map.addLayer(createRoboPark3DLayer(map, roboParkSeed.coordinates), 'route-line-casing');
+      }
+
+      // Allow tapping directly on the 3D robot sculpture to select Robo Park LPU
+      map.on('click', (e: MapLayerMouseEvent) => {
+        if (!roboParkSeed?.coordinates) return;
+        const dLat = (e.lngLat.lat - roboParkSeed.coordinates.lat) * 111320;
+        const dLng =
+          (e.lngLat.lng - roboParkSeed.coordinates.lng) *
+          111320 *
+          Math.cos((roboParkSeed.coordinates.lat * Math.PI) / 180);
+        if (Math.hypot(dLat, dLng) <= 18) {
+          const match = locations.find((l) => l.id === 'robo-park') || roboParkSeed;
+          onSelectLocation(match);
+        }
+      });
+
       // Handle Building Click in 3D
       map.on('click', 'campus-3d-buildings', (e: MapLayerMouseEvent) => {
         if (!e.features || e.features.length === 0) return;
@@ -357,6 +379,9 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     return () => {
       geofenceLabelsRef.current.forEach((m) => m.remove());
       geofenceLabelsRef.current = [];
+      if (map.getLayer(ROBO_PARK_3D_LAYER_ID)) {
+        map.removeLayer(ROBO_PARK_3D_LAYER_ID);
+      }
       map.remove();
       mapRef.current = null;
     };
@@ -404,15 +429,20 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
 
       const el = document.createElement('div');
       el.className = 'group pointer-events-auto cursor-pointer select-none';
+      const isRoboPark = loc.id === 'robo-park';
       el.innerHTML = `
         <div class="transition-transform duration-150 origin-bottom group-hover:scale-105 px-2.5 py-1 rounded-full ${
           isSelected
             ? 'bg-slate-900 text-white shadow-md ring-2 ring-blue-500/50'
+            : isRoboPark
+            ? 'bg-gradient-to-r from-slate-800 via-slate-700 to-slate-800 text-white shadow-lg ring-1 ring-sky-400/50 border border-slate-300/60'
             : 'bg-white/90 dark:bg-slate-900/90 text-slate-800 dark:text-slate-100 backdrop-blur-xl shadow-[0_2px_10px_rgba(0,0,0,0.06)] border border-black/[0.06] dark:border-white/[0.08]'
         } flex items-center space-x-1.5 text-[11px] font-medium whitespace-nowrap">
           ${
             loc.id === 'lpu-helipad'
               ? '<span class="w-3.5 h-3.5 rounded-full bg-sky-600 text-white text-[9px] font-bold flex items-center justify-center">H</span>'
+              : isRoboPark
+              ? '<svg class="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="13" rx="4" fill="#e2e8f0"/><rect x="6.5" y="8" width="11" height="5" rx="2" fill="#0f172a"/><circle cx="9.6" cy="10.5" r="1.2" fill="#7dd3fc"/><circle cx="14.4" cy="10.5" r="1.2" fill="#7dd3fc"/></svg>'
               : `<span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-blue-400' : 'bg-slate-500'}"></span>`
           }
           <span>${displayName}</span>
@@ -424,9 +454,11 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         onSelectLocation(loc);
       });
 
+      const roboLabelOffsetY = Math.round(58 + Math.max(0, zoom - 16.5) * 18);
       const marker = new maplibregl.Marker({
         element: el,
         anchor: 'bottom',
+        offset: isRoboPark ? [0, -roboLabelOffsetY] : [0, 0],
       })
         .setLngLat(markerCoords)
         .addTo(map);
