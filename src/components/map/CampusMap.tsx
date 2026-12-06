@@ -74,6 +74,9 @@ export interface CampusMapProps {
   onRequestOrientationPermission: () => void;
   selectedCategory?: LocationCategory | 'all';
   activeRoute?: RoutePlan | null;
+  routeOptions?: RoutePlan[];
+  selectedRouteIndex?: number;
+  onSelectRouteOption?: (index: number) => void;
   isNavigating?: boolean;
   isPreviewing?: boolean;
   isNorthUp?: boolean;
@@ -104,6 +107,9 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   roadBearing,
   selectedCategory = 'all',
   activeRoute = null,
+  routeOptions = [],
+  selectedRouteIndex = 0,
+  onSelectRouteOption,
   isNavigating = false,
   isPreviewing = false,
   isNorthUp = false,
@@ -144,6 +150,9 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   // Keep latest event callbacks in refs so marker lifecycles do not tear down on parent re-renders
   const onSelectLocationRef = useRef(onSelectLocation);
   onSelectLocationRef.current = onSelectLocation;
+  const onSelectRouteOptionRef = useRef(onSelectRouteOption);
+  onSelectRouteOptionRef.current = onSelectRouteOption;
+  const lastFittedPreviewKeyRef = useRef<string | null>(null);
   const onSelectEventRef = useRef(onSelectEvent);
   onSelectEventRef.current = onSelectEvent;
   const onSelectFriendRef = useRef(onSelectFriend);
@@ -381,6 +390,69 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       // Campus Geofencing Perimeter Border (above ground polygons, beneath active route)
       addCampusBoundaryOutlineLayers(map);
 
+      // B2. Alternative Candidate Route Sources & Layers (Google Maps dashed blue underneath active route)
+      if (!map.getSource('alternative-routes')) {
+        map.addSource('alternative-routes', {
+          type: 'geojson',
+          data: {
+            type: 'FeatureCollection',
+            features: [],
+          },
+        });
+      }
+
+      if (!map.getLayer('alternative-routes-casing')) {
+        map.addLayer({
+          id: 'alternative-routes-casing',
+          type: 'line',
+          source: 'alternative-routes',
+          layout: {
+            'line-cap': 'round',
+            'line-join': 'round',
+          },
+          paint: {
+            'line-color': '#ffffff',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 7, 17, 11, 19, 14],
+            'line-opacity': 0.85,
+          },
+        });
+      }
+
+      if (!map.getLayer('alternative-routes-line')) {
+        map.addLayer({
+          id: 'alternative-routes-line',
+          type: 'line',
+          source: 'alternative-routes',
+          layout: {
+            'line-cap': 'round',
+            'line-join': 'round',
+          },
+          paint: {
+            'line-color': '#60a5fa',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 4, 17, 6.5, 19, 9],
+            'line-dasharray': [2.2, 1.8],
+            'line-opacity': 0.92,
+          },
+        });
+      }
+
+      if (!map.getLayer('alternative-routes-hit')) {
+        map.addLayer({
+          id: 'alternative-routes-hit',
+          type: 'line',
+          source: 'alternative-routes',
+          layout: {
+            'line-cap': 'round',
+            'line-join': 'round',
+          },
+          paint: {
+            'line-color': '#2563eb',
+            'line-width': 22,
+            'line-opacity': 0.01,
+          },
+        });
+      }
+
       // C. Active Turn-by-Turn Route Source & Layers
       if (!map.getSource('active-route')) {
         map.addSource('active-route', {
@@ -468,6 +540,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
     // Interactive building click handler: Displays location details panel
     map.on('click', 'campus-buildings-fill', (e: MapLayerMouseEvent) => {
+      const altHits = map.getLayer('alternative-routes-hit')
+        ? map.queryRenderedFeatures(e.point, { layers: ['alternative-routes-hit'] })
+        : [];
+      if (altHits.length > 0) return;
       if (!e.features || e.features.length === 0) return;
       const feat = e.features[0];
       const props = feat.properties as any;
@@ -536,6 +612,20 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       map.getCanvas().style.cursor = 'pointer';
     });
     map.on('mouseleave', 'campus-buildings-fill', () => {
+      map.getCanvas().style.cursor = '';
+    });
+
+    // Click & cursor handlers for alternative dashed route lines
+    map.on('click', 'alternative-routes-hit', (e: MapLayerMouseEvent) => {
+      const idx = Number(e.features?.[0]?.properties?.routeIndex);
+      if (Number.isFinite(idx)) {
+        onSelectRouteOptionRef.current?.(idx);
+      }
+    });
+    map.on('mouseenter', 'alternative-routes-hit', () => {
+      map.getCanvas().style.cursor = 'pointer';
+    });
+    map.on('mouseleave', 'alternative-routes-hit', () => {
       map.getCanvas().style.cursor = '';
     });
 
@@ -932,6 +1022,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     }
 
     const routeSource = map.getSource('active-route') as maplibregl.GeoJSONSource;
+    const altSource = map.getSource('alternative-routes') as maplibregl.GeoJSONSource | undefined;
     const approachSource = map.getSource('active-route-approach') as maplibregl.GeoJSONSource;
     if (!routeSource) return;
 
@@ -939,6 +1030,35 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
     if (shouldShowRoute && activeRoute) {
       const coords = activeRoute.pathCoordinates.map((c) => [c.lng, c.lat]);
+
+      if (altSource) {
+        const altFeatures =
+          isPreviewing && !isNavigating && routeOptions.length > 1
+            ? routeOptions
+                .map((opt, idx) => ({ opt, idx }))
+                .filter(
+                  ({ opt, idx }) =>
+                    idx !== selectedRouteIndex &&
+                    opt.status === 'available' &&
+                    opt.pathCoordinates.length > 1
+                )
+                .map(({ opt, idx }) => ({
+                  type: 'Feature' as const,
+                  geometry: {
+                    type: 'LineString' as const,
+                    coordinates: opt.pathCoordinates.map((c) => [c.lng, c.lat]),
+                  },
+                  properties: {
+                    routeIndex: idx,
+                    corridorLabel: opt.corridorLabel || '',
+                  },
+                }))
+            : [];
+        altSource.setData({
+          type: 'FeatureCollection',
+          features: altFeatures,
+        });
+      }
 
       routeSource.setData({
         type: 'FeatureCollection',
@@ -954,17 +1074,34 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         ],
       });
 
-      // Fit map to full route bounds during route preview (never yank back when panning manually during navigation)
+      // Fit map to full candidate route bounds once per preview session (tapping another option does not yank camera)
       if (isPreviewing) {
-        const bounds = coords.reduce(
-          (b, coord) => b.extend(coord as [number, number]),
-          new maplibregl.LngLatBounds(coords[0] as [number, number], coords[0] as [number, number])
-        );
-        map.fitBounds(bounds, {
-          padding: { top: 110, bottom: 320, left: 40, right: 40 },
-          duration: 900,
-          maxZoom: 18.5,
-        });
+        const previewKey = `${activeRoute.destination.id}:${activeRoute.mode}:${routeOptions.length}:${
+          routeOptions[0]?.distanceMeters ?? activeRoute.distanceMeters
+        }`;
+        if (lastFittedPreviewKeyRef.current !== previewKey) {
+          lastFittedPreviewKeyRef.current = previewKey;
+          const allRoutesForBounds =
+            routeOptions.length > 1
+              ? routeOptions.filter((r) => r.status === 'available' && r.pathCoordinates.length > 1)
+              : [activeRoute];
+          const bounds = new maplibregl.LngLatBounds(
+            coords[0] as [number, number],
+            coords[0] as [number, number]
+          );
+          for (const r of allRoutesForBounds) {
+            for (const c of r.pathCoordinates) {
+              bounds.extend([c.lng, c.lat]);
+            }
+          }
+          map.fitBounds(bounds, {
+            padding: { top: 110, bottom: 320, left: 40, right: 40 },
+            duration: 900,
+            maxZoom: 18.5,
+          });
+        }
+      } else {
+        lastFittedPreviewKeyRef.current = null;
       }
 
       // Check whether destination entrance is unconfirmed (e.g. UniMall)
@@ -1069,10 +1206,17 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           .addTo(map);
       }
     } else {
+      lastFittedPreviewKeyRef.current = null;
       routeSource.setData({
         type: 'FeatureCollection',
         features: [],
       });
+      if (altSource) {
+        altSource.setData({
+          type: 'FeatureCollection',
+          features: [],
+        });
+      }
       if (approachSource) {
         approachSource.setData({
           type: 'FeatureCollection',
@@ -1080,7 +1224,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         });
       }
     }
-  }, [activeRoute, isNavigating, isPreviewing, isFollowing]);
+  }, [activeRoute, routeOptions, selectedRouteIndex, isNavigating, isPreviewing, isFollowing]);
 
   // 5. Live Campus Events Markers
   useEffect(() => {

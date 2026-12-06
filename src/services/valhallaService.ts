@@ -12,6 +12,13 @@ export interface ValhallaStep {
   streetNames?: string[];
 }
 
+export interface ValhallaParsedRoute {
+  pathCoordinates: Coordinates[];
+  distanceMeters: number;
+  durationSeconds: number;
+  steps: ValhallaStep[];
+}
+
 export interface ValhallaRouteResult {
   status: 'OK' | 'ZERO_RESULTS' | 'UNSUPPORTED_MODE' | 'PROXY_UNAVAILABLE' | 'ERROR';
   errorCode?: string;
@@ -20,6 +27,55 @@ export interface ValhallaRouteResult {
   distanceMeters: number;
   durationSeconds: number;
   steps: ValhallaStep[];
+  alternates?: ValhallaParsedRoute[];
+}
+
+function parseValhallaRoutePayload(route: any): ValhallaParsedRoute | null {
+  const rawPathCoordinates = Array.isArray(route?.pathCoordinates) ? route.pathCoordinates : [];
+  const hasInvalidCoordinate = rawPathCoordinates.some(
+    (point: any) =>
+      !Number.isFinite(point?.lat) ||
+      !Number.isFinite(point?.lng) ||
+      Math.abs(point.lat) > 90 ||
+      Math.abs(point.lng) > 180
+  );
+  const pathCoordinates = hasInvalidCoordinate ? [] : rawPathCoordinates;
+  const distanceMeters = Number(route?.distanceMeters);
+  const durationSeconds = Number(route?.durationSeconds);
+  const steps: ValhallaStep[] = Array.isArray(route?.steps)
+    ? route.steps
+        .filter((step: any) => typeof step?.instruction === 'string' && step.instruction.trim())
+        .filter(
+          (step: any) =>
+            Number.isFinite(step?.coordinates?.lat) && Number.isFinite(step?.coordinates?.lng)
+        )
+        .map((step: any) => ({
+          instruction: step.instruction.trim(),
+          maneuverType: Number.isInteger(step.maneuverType) ? step.maneuverType : null,
+          distanceMeters: Number.isFinite(step.distanceMeters) ? Math.max(0, step.distanceMeters) : 0,
+          durationSeconds: Number.isFinite(step.durationSeconds)
+            ? Math.max(0, step.durationSeconds)
+            : 0,
+          coordinates: { lat: step.coordinates.lat, lng: step.coordinates.lng },
+          beginShapeIndex: Number.isInteger(step.beginShapeIndex) ? step.beginShapeIndex : undefined,
+          streetNames: Array.isArray(step.streetNames)
+            ? step.streetNames.filter((s: unknown) => typeof s === 'string' && s.trim())
+            : undefined,
+        }))
+    : [];
+
+  if (
+    hasInvalidCoordinate ||
+    pathCoordinates.length < 2 ||
+    !Number.isFinite(distanceMeters) ||
+    distanceMeters <= 0 ||
+    !Number.isFinite(durationSeconds) ||
+    durationSeconds < 0
+  ) {
+    return null;
+  }
+
+  return { pathCoordinates, distanceMeters, durationSeconds, steps };
 }
 
 const EMPTY_RESULT = {
@@ -217,38 +273,8 @@ export class ValhallaService {
         };
       }
 
-      const route = payload.route;
-      const rawPathCoordinates = Array.isArray(route?.pathCoordinates) ? route.pathCoordinates : [];
-      const hasInvalidCoordinate = rawPathCoordinates.some((point: any) =>
-        !Number.isFinite(point?.lat) || !Number.isFinite(point?.lng) ||
-        Math.abs(point.lat) > 90 || Math.abs(point.lng) > 180
-      );
-      const pathCoordinates = hasInvalidCoordinate ? [] : rawPathCoordinates;
-      const distanceMeters = Number(route?.distanceMeters);
-      const durationSeconds = Number(route?.durationSeconds);
-      const steps: ValhallaStep[] = Array.isArray(route?.steps)
-        ? route.steps
-            .filter((step: any) => typeof step?.instruction === 'string' && step.instruction.trim())
-            .filter((step: any) => Number.isFinite(step?.coordinates?.lat) && Number.isFinite(step?.coordinates?.lng))
-            .map((step: any) => ({
-              instruction: step.instruction.trim(),
-              maneuverType: Number.isInteger(step.maneuverType) ? step.maneuverType : null,
-              distanceMeters: Number.isFinite(step.distanceMeters) ? Math.max(0, step.distanceMeters) : 0,
-              durationSeconds: Number.isFinite(step.durationSeconds) ? Math.max(0, step.durationSeconds) : 0,
-              coordinates: { lat: step.coordinates.lat, lng: step.coordinates.lng },
-              beginShapeIndex: Number.isInteger(step.beginShapeIndex) ? step.beginShapeIndex : undefined,
-              streetNames: Array.isArray(step.streetNames)
-                ? step.streetNames.filter((s: unknown) => typeof s === 'string' && s.trim())
-                : undefined,
-            }))
-        : [];
-
-      if (
-        hasInvalidCoordinate ||
-        pathCoordinates.length < 2 ||
-        !Number.isFinite(distanceMeters) || distanceMeters <= 0 ||
-        !Number.isFinite(durationSeconds) || durationSeconds < 0
-      ) {
+      const parsedPrimary = parseValhallaRoutePayload(payload.route);
+      if (!parsedPrimary) {
         return {
           ...EMPTY_RESULT,
           status: 'ERROR',
@@ -257,7 +283,19 @@ export class ValhallaService {
         };
       }
 
-      return { status: 'OK', pathCoordinates, distanceMeters, durationSeconds, steps };
+      const rawAlternates = Array.isArray(payload.alternates) ? payload.alternates : [];
+      const alternates = rawAlternates
+        .map(parseValhallaRoutePayload)
+        .filter((alt: ValhallaParsedRoute | null): alt is ValhallaParsedRoute => Boolean(alt));
+
+      return {
+        status: 'OK',
+        pathCoordinates: parsedPrimary.pathCoordinates,
+        distanceMeters: parsedPrimary.distanceMeters,
+        durationSeconds: parsedPrimary.durationSeconds,
+        steps: parsedPrimary.steps,
+        ...(alternates.length > 0 ? { alternates } : {}),
+      };
     } catch {
       if (options.signal?.aborted) {
         return {

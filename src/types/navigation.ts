@@ -52,6 +52,11 @@ export interface TurnInstruction {
 }
 
 export interface RoutePlan {
+  id?: string;
+  corridorLabel?: string;
+  routeSummary?: string;
+  viaLandmarks?: string[];
+  edgeIds?: string[];
   origin: Coordinates | null;
   destination: CampusLocation;
   mode: NavigationMode;
@@ -70,6 +75,11 @@ export interface RoutePlan {
   sourceEngine?: RouteSourceEngine;
   errorCode?: string;
   requiresGpsPermission?: boolean;
+}
+
+export interface RouteAlternativesResult {
+  primaryRoute: RoutePlan;
+  routes: RoutePlan[];
 }
 
 export interface NavigationModeConfig {

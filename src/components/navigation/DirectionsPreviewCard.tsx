@@ -23,6 +23,9 @@ import { NAVIGATION_MODES } from '../../services/routingService';
 interface DirectionsPreviewCardProps {
   destination: CampusLocation;
   routePlan: RoutePlan | null;
+  routeOptions?: RoutePlan[];
+  selectedRouteIndex?: number;
+  onSelectRouteOption?: (index: number) => void;
   isLoading: boolean;
   searchPhase?: 'idle' | 'searching' | 'fallback';
   selectedMode: NavigationMode;
@@ -37,6 +40,9 @@ interface DirectionsPreviewCardProps {
 export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
   destination,
   routePlan,
+  routeOptions = [],
+  selectedRouteIndex = 0,
+  onSelectRouteOption,
   isLoading,
   searchPhase = 'searching',
   selectedMode,
@@ -76,6 +82,11 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
         minute: '2-digit',
       })
     : '';
+
+  const formatRouteDistance = (meters: number) =>
+    meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`;
+
+  const availableOptions = routeOptions.filter((opt) => opt.status === 'available' && opt.pathCoordinates.length >= 2);
 
   return (
     <div className="fixed z-40 inset-x-3 bottom-3 sm:bottom-5 sm:inset-x-auto sm:left-6 sm:w-[420px] pointer-events-auto select-none animate-in slide-in-from-bottom-4 duration-300">
@@ -132,7 +143,7 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
             <span className="text-xs font-semibold">{searchingLabel}</span>
           </div>
         ) : routePlan?.status === 'available' ? (
-          <div className="space-y-3">
+          <div className="space-y-3 flex-1 min-h-0 overflow-y-auto pr-0.5">
             {isLoading && (
               <div className="px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs font-semibold flex items-center gap-2">
                 <Loader2 className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
@@ -158,6 +169,78 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Multiple Valid Route Options Selector (Google Maps Style) */}
+            {availableOptions.length > 1 && (
+              <div className="space-y-1.5" data-testid="route-options-panel">
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Route Options ({availableOptions.length})
+                  </span>
+                  <span className="text-[10px] font-medium text-blue-600 dark:text-blue-400">
+                    Tap route on map or below
+                  </span>
+                </div>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
+                  {routeOptions.map((opt, idx) => {
+                    if (opt.status !== 'available' || opt.pathCoordinates.length < 2) return null;
+                    const isSelected = idx === selectedRouteIndex;
+                    return (
+                      <button
+                        key={opt.id || idx}
+                        type="button"
+                        data-testid={`route-option-card-${idx}`}
+                        onClick={() => onSelectRouteOption?.(idx)}
+                        className={`w-full text-left p-2.5 rounded-2xl border transition-all flex items-center justify-between gap-2.5 cursor-pointer ${
+                          isSelected
+                            ? 'border-blue-600 bg-blue-50/85 dark:bg-blue-950/45 ring-1 ring-blue-500/30 shadow-sm'
+                            : 'border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-800/40 hover:border-blue-400 dark:hover:border-blue-500'
+                        }`}
+                      >
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-md ${
+                                isSelected
+                                  ? 'bg-blue-600 text-white'
+                                  : 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              Route {idx + 1}
+                            </span>
+                            {idx === 0 && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">
+                                Fastest
+                              </span>
+                            )}
+                            <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                              {opt.corridorLabel || `Pathway Option ${idx + 1}`}
+                            </span>
+                          </div>
+                          {opt.routeSummary && (
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                              {opt.routeSummary}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex flex-col items-end flex-shrink-0">
+                          <div className="text-xs font-extrabold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                            {Math.max(1, opt.estimatedTimeMinutes)} min · {formatRouteDistance(opt.distanceMeters)}
+                          </div>
+                          <span
+                            className={`text-[10px] font-bold mt-0.5 ${
+                              isSelected ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {isSelected ? 'Selected' : 'Select Route'}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Notes / Accessibility Notice */}
             {routePlan.accessibilityNotice && (

@@ -76,10 +76,9 @@ function decodePolyline6(encoded) {
   return coordinates;
 }
 
-function normalizeValhallaRoute(payload) {
-  const trip = payload?.trip;
+function normalizeValhallaTrip(trip, fallbackErrorCode) {
   if (trip && Number(trip.status) !== 0) {
-    const code = Number(trip.status_code || payload.error_code);
+    const code = Number(trip.status_code || fallbackErrorCode);
     if (NO_ROUTE_CODES.has(code)) {
       return { status: 'ZERO_RESULTS', errorCode: 'ZERO_RESULTS', message: trip.status_message || 'Valhalla found no connected route.' };
     }
@@ -127,8 +126,33 @@ function normalizeValhallaRoute(payload) {
 
   return {
     status: 'OK',
-    source: 'valhalla',
     route: { distanceMeters: Math.round(distanceMeters), durationSeconds: Math.round(durationSeconds), pathCoordinates, steps },
+  };
+}
+
+function normalizeValhallaRoute(payload) {
+  const primary = normalizeValhallaTrip(payload?.trip, payload?.error_code);
+  if (!primary) return null;
+  if (primary.status !== 'OK') return primary;
+
+  const rawAlternates = Array.isArray(payload?.alternates) ? payload.alternates : [];
+  const alternates = [];
+  for (const alt of rawAlternates) {
+    try {
+      const normalizedAlt = normalizeValhallaTrip(alt?.trip, payload?.error_code);
+      if (normalizedAlt?.status === 'OK' && normalizedAlt.route) {
+        alternates.push(normalizedAlt.route);
+      }
+    } catch {
+      // Ignore invalid individual alternate while keeping valid primary
+    }
+  }
+
+  return {
+    status: 'OK',
+    source: 'valhalla',
+    route: primary.route,
+    ...(alternates.length > 0 ? { alternates } : {}),
   };
 }
 
@@ -171,6 +195,9 @@ export async function computeValhallaRouteServer(payload, options = {}) {
   const timeoutMs = Math.min(MAX_TIMEOUT_MS, Math.max(250, Number.isFinite(requestedTimeout) ? requestedTimeout : DEFAULT_TIMEOUT_MS));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const requestedAlternates = Number.isFinite(Number(payload?.alternates))
+    ? Math.max(0, Math.min(2, Math.floor(Number(payload.alternates))))
+    : 2;
   const request = {
     locations: [
       { lat: payload.origin.lat, lon: payload.origin.lng, type: 'break' },
@@ -180,6 +207,7 @@ export async function computeValhallaRouteServer(payload, options = {}) {
     units: 'kilometers',
     shape_format: 'polyline6',
     directions_options: { units: 'kilometers' },
+    alternates: requestedAlternates,
   };
 
   try {

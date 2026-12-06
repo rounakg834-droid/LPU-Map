@@ -142,6 +142,9 @@ interface Campus3DMapProps {
   heading: number | null;
   selectedCategory?: LocationCategory | 'all';
   activeRoute?: RoutePlan | null;
+  routeOptions?: RoutePlan[];
+  selectedRouteIndex?: number;
+  onSelectRouteOption?: (index: number) => void;
   isNavigating?: boolean;
   isFollowing?: boolean;
   onSetIsFollowing?: (following: boolean) => void;
@@ -173,6 +176,9 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
   heading,
   selectedCategory = 'all',
   activeRoute = null,
+  routeOptions = [],
+  selectedRouteIndex = 0,
+  onSelectRouteOption,
   isNavigating = false,
   isFollowing = true,
   onSetIsFollowing,
@@ -212,6 +218,9 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
   locationsRef.current = locations;
   const onSelectLocationRef = useRef(onSelectLocation);
   onSelectLocationRef.current = onSelectLocation;
+  const onSelectRouteOptionRef = useRef(onSelectRouteOption);
+  onSelectRouteOptionRef.current = onSelectRouteOption;
+  const lastFittedPreviewKeyRef = useRef<string | null>(null);
   const onSetIsFollowingRef = useRef(onSetIsFollowing);
   onSetIsFollowingRef.current = onSetIsFollowing;
   const selectedLocationRef = useRef(selectedLocation);
@@ -492,6 +501,69 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
       // 3. Campus Geofencing Perimeter Border (above base ground, beneath active route)
       addCampusBoundaryOutlineLayers(map, '-3d');
 
+      // 3b. Alternative Candidate Route Sources & Layers (dashed blue beneath selected active route)
+      if (!map.getSource('alternative-routes-3d')) {
+        map.addSource('alternative-routes-3d', {
+          type: 'geojson',
+          data: {
+            type: 'FeatureCollection',
+            features: [],
+          },
+        });
+      }
+
+      if (!map.getLayer('alternative-routes-3d-casing')) {
+        map.addLayer({
+          id: 'alternative-routes-3d-casing',
+          type: 'line',
+          source: 'alternative-routes-3d',
+          layout: {
+            'line-join': 'round',
+            'line-cap': 'round',
+          },
+          paint: {
+            'line-color': '#FFFFFF',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 6.5, 17, 9.5, 19, 12.5],
+            'line-opacity': 0.85,
+          },
+        });
+      }
+
+      if (!map.getLayer('alternative-routes-3d-line')) {
+        map.addLayer({
+          id: 'alternative-routes-3d-line',
+          type: 'line',
+          source: 'alternative-routes-3d',
+          layout: {
+            'line-join': 'round',
+            'line-cap': 'round',
+          },
+          paint: {
+            'line-color': '#60A5FA',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 4, 17, 6, 19, 8.5],
+            'line-dasharray': [2.2, 1.8],
+            'line-opacity': 0.92,
+          },
+        });
+      }
+
+      if (!map.getLayer('alternative-routes-3d-hit')) {
+        map.addLayer({
+          id: 'alternative-routes-3d-hit',
+          type: 'line',
+          source: 'alternative-routes-3d',
+          layout: {
+            'line-join': 'round',
+            'line-cap': 'round',
+          },
+          paint: {
+            'line-color': '#2563EB',
+            'line-width': 22,
+            'line-opacity': 0.01,
+          },
+        });
+      }
+
       // 4. Active Route GeoJSON Source with multi-segment styling
       if (!map.getSource('active-route-3d')) {
         map.addSource('active-route-3d', {
@@ -600,6 +672,10 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     const roboParkSeedStatic = CUSTOM_CAMPUS_BUILDINGS.find((b) => b.id === 'robo-park');
 
     const handleBuildingFeatureSelect = (e: MapLayerMouseEvent) => {
+      const altHits = map.getLayer('alternative-routes-3d-hit')
+        ? map.queryRenderedFeatures(e.point, { layers: ['alternative-routes-3d-hit'] })
+        : [];
+      if (altHits.length > 0) return;
       if (!e.features || e.features.length === 0) return;
       const feature = e.features[0];
       const props = (feature.properties || {}) as Record<string, any>;
@@ -660,6 +736,10 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     };
 
     map.on('click', (e: MapLayerMouseEvent) => {
+      const altHits = map.getLayer('alternative-routes-3d-hit')
+        ? map.queryRenderedFeatures(e.point, { layers: ['alternative-routes-3d-hit'] })
+        : [];
+      if (altHits.length > 0) return;
       if (!roboParkSeedStatic?.coordinates) return;
       const dLat = (e.lngLat.lat - roboParkSeedStatic.coordinates.lat) * 111320;
       const dLng =
@@ -670,6 +750,19 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         const match = locationsRef.current.find((l) => l.id === 'robo-park') || roboParkSeedStatic;
         onSelectLocationRef.current(match);
       }
+    });
+
+    map.on('click', 'alternative-routes-3d-hit', (e: MapLayerMouseEvent) => {
+      const idx = Number(e.features?.[0]?.properties?.routeIndex);
+      if (Number.isFinite(idx)) {
+        onSelectRouteOptionRef.current?.(idx);
+      }
+    });
+    map.on('mouseenter', 'alternative-routes-3d-hit', () => {
+      map.getCanvas().style.cursor = 'pointer';
+    });
+    map.on('mouseleave', 'alternative-routes-3d-hit', () => {
+      map.getCanvas().style.cursor = '';
     });
 
     map.on('click', 'campus-3d-buildings', handleBuildingFeatureSelect);
@@ -960,19 +1053,56 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     if (!map || styleVersion === 0) return;
 
     const source = map.getSource('active-route-3d') as maplibregl.GeoJSONSource | undefined;
+    const altSource = map.getSource('alternative-routes-3d') as maplibregl.GeoJSONSource | undefined;
     if (!source) return;
 
     if (!activeRoute || activeRoute.pathCoordinates.length < 2) {
+      lastFittedPreviewKeyRef.current = null;
       source.setData({
         type: 'FeatureCollection',
         features: [],
       });
+      if (altSource) {
+        altSource.setData({
+          type: 'FeatureCollection',
+          features: [],
+        });
+      }
       if (destinationMarkerRef.current) {
         destinationMarkerRef.current.remove();
         destinationMarkerRef.current = null;
         destinationMarkerIdRef.current = null;
       }
       return;
+    }
+
+    if (altSource) {
+      const altFeatures =
+        !isNavigating && routeOptions.length > 1
+          ? routeOptions
+              .map((opt, idx) => ({ opt, idx }))
+              .filter(
+                ({ opt, idx }) =>
+                  idx !== selectedRouteIndex &&
+                  opt.status === 'available' &&
+                  opt.pathCoordinates.length > 1
+              )
+              .map(({ opt, idx }) => ({
+                type: 'Feature' as const,
+                properties: {
+                  routeIndex: idx,
+                  corridorLabel: opt.corridorLabel || '',
+                },
+                geometry: {
+                  type: 'LineString' as const,
+                  coordinates: opt.pathCoordinates.map((c) => [c.lng, c.lat]),
+                },
+              }))
+          : [];
+      altSource.setData({
+        type: 'FeatureCollection',
+        features: altFeatures,
+      });
     }
 
     const features: any[] = [];
@@ -1066,24 +1196,38 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
       }
     }
 
-    // On initial navigation preview launch, frame route nicely above bottom card
+    // On initial navigation preview launch, frame all candidate routes nicely above bottom card without yanking on route selection
     if (!isNavigating && activeRoute.pathCoordinates.length > 1) {
-      const bounds = activeRoute.pathCoordinates.reduce(
-        (b, coord) => b.extend([coord.lng, coord.lat]),
-        new LngLatBounds(
+      const previewKey = `${activeRoute.destination.id}:${activeRoute.mode}:${routeOptions.length}:${
+        routeOptions[0]?.distanceMeters ?? activeRoute.distanceMeters
+      }`;
+      if (lastFittedPreviewKeyRef.current !== previewKey) {
+        lastFittedPreviewKeyRef.current = previewKey;
+        const allRoutesForBounds =
+          routeOptions.length > 1
+            ? routeOptions.filter((r) => r.status === 'available' && r.pathCoordinates.length > 1)
+            : [activeRoute];
+        const bounds = new LngLatBounds(
           [activeRoute.pathCoordinates[0].lng, activeRoute.pathCoordinates[0].lat],
           [activeRoute.pathCoordinates[0].lng, activeRoute.pathCoordinates[0].lat]
-        )
-      );
+        );
+        for (const r of allRoutesForBounds) {
+          for (const coord of r.pathCoordinates) {
+            bounds.extend([coord.lng, coord.lat]);
+          }
+        }
 
-      map.fitBounds(bounds, {
-        padding: { top: 90, bottom: 250, left: 60, right: 60 },
-        pitch: 50,
-        maxZoom: 18,
-        duration: prefersReducedMotion ? 0 : 900,
-      });
+        map.fitBounds(bounds, {
+          padding: { top: 90, bottom: 250, left: 60, right: 60 },
+          pitch: 50,
+          maxZoom: 18,
+          duration: prefersReducedMotion ? 0 : 900,
+        });
+      }
+    } else if (isNavigating) {
+      lastFittedPreviewKeyRef.current = null;
     }
-  }, [activeRoute, traveledCoords, remainingCoords, isNavigating, styleVersion, prefersReducedMotion]);
+  }, [activeRoute, routeOptions, selectedRouteIndex, traveledCoords, remainingCoords, isNavigating, styleVersion, prefersReducedMotion]);
 
   // 5. Google Maps Navigation Directional Arrow / Chevron Marker
   useEffect(() => {

@@ -2,17 +2,19 @@ import { CampusLocation, Coordinates } from '../types/location';
 import {
   NavigationMode,
   NavigationModeConfig,
+  RouteAlternativesResult,
   RoutePlan,
   TurnInstruction,
   ManeuverType,
 } from '../types/navigation';
 import { CampusGraphNode, CampusGraphEdge, IRoutingService } from '../types/routing';
+import { CAMPUS_LOCATIONS } from '../data/locations';
 import { roadNetworkService } from './roadNetworkService';
 import { roadClosureService } from './roadClosureService';
 import { routeQualityService } from './routeQualityService';
 import { googleMapsService } from './googleMapsService';
 import { geoapifyService } from './geoapifyService';
-import { ValhallaStep, valhallaService } from './valhallaService';
+import { ValhallaParsedRoute, ValhallaStep, valhallaService } from './valhallaService';
 
 function mapGoogleManeuver(gManeuver?: string): ManeuverType {
   if (!gManeuver) return 'straight';
@@ -977,8 +979,40 @@ export class RoutingService implements IRoutingService {
       onPhaseChange?: (phase: 'searching' | 'fallback') => void;
     }
   ): Promise<RoutePlan> {
+    if (preferEngine === 'google') {
+      return this.calculateGoogleRoute(origin, destination, mode);
+    }
+    const result = await this.calculateRouteOptions(origin, destination, mode, preferEngine, options);
+    return result.primaryRoute;
+  }
+
+  /**
+   * Multi-Route Discovery API (Google Maps-Style Alternative Corridors):
+   * Discovers up to 3 genuinely distinct, connected, and verified paths using
+   * Valhalla alternates and/or the verified campus road/walkway network.
+   */
+  public async calculateRouteOptions(
+    origin: Coordinates | null,
+    destination: CampusLocation,
+    mode: NavigationMode,
+    preferEngine?: 'campus' | 'google' | 'valhalla',
+    options?: {
+      signal?: AbortSignal;
+      onPhaseChange?: (phase: 'searching' | 'fallback') => void;
+      maxOptions?: number;
+      landmarks?: CampusLocation[];
+    }
+  ): Promise<RouteAlternativesResult> {
+    const maxOptions = Math.max(1, Math.min(3, options?.maxOptions ?? 3));
+    const landmarks =
+      options?.landmarks && options.landmarks.length > 0
+        ? options.landmarks
+        : Array.isArray(CAMPUS_LOCATIONS)
+        ? CAMPUS_LOCATIONS
+        : [];
+
     if (options?.signal?.aborted) {
-      return {
+      const cancelled: RoutePlan = {
         origin,
         destination,
         mode,
@@ -991,10 +1025,11 @@ export class RoutingService implements IRoutingService {
         isVerifiedRoute: false,
         unreachableReason: 'Route calculation was cancelled by a newer request.',
       };
+      return { primaryRoute: cancelled, routes: [] };
     }
 
     if (!destination.coordinates) {
-      return {
+      const missing: RoutePlan = {
         origin,
         destination,
         mode,
@@ -1006,55 +1041,114 @@ export class RoutingService implements IRoutingService {
         isVerifiedRoute: false,
         unreachableReason: `${destination.name} has coordinates pending on-ground physical GPS survey.`,
       };
+      return { primaryRoute: missing, routes: [] };
     }
 
     options?.onPhaseChange?.('searching');
 
-    // Prefer Google Routes API (v2 Compute Routes via backend proxy) whenever selected:
-    // Strictly preserves Google error / unavailable states and NEVER falls back silently to approximate routes
-    // or draws a fake straight-line route labeled as Google.
     if (preferEngine === 'google') {
-      return this.calculateGoogleRoute(origin, destination, mode);
+      const googlePlan = await this.calculateGoogleRoute(origin, destination, mode);
+      if (googlePlan.status === 'available') {
+        const annotated = this.assignRouteCorridorDescriptions([googlePlan], landmarks);
+        return { primaryRoute: annotated[0], routes: annotated };
+      }
+      return { primaryRoute: googlePlan, routes: [] };
     }
 
     if (preferEngine === 'valhalla') {
       const blockedDestination =
         destination.id === 'building-41' && !destination.isEntranceConfirmed;
       if (blockedDestination) {
-        return this.calculateCampusGraphRoute(origin, destination, mode);
+        const blockedPlan = await this.calculateCampusGraphRoute(origin, destination, mode);
+        return { primaryRoute: blockedPlan, routes: [] };
       }
 
       options?.onPhaseChange?.('searching');
-      const valhallaPlan = await this.calculateValhallaRoute(origin, destination, mode, options);
-      if (valhallaPlan.errorCode === 'REQUEST_CANCELLED' || options?.signal?.aborted) {
-        return valhallaPlan;
+      const valhallaResult = await this.calculateValhallaRouteOptions(origin, destination, mode, options);
+      if (valhallaResult.primaryRoute.errorCode === 'REQUEST_CANCELLED' || options?.signal?.aborted) {
+        return valhallaResult;
       }
-      if (valhallaPlan.status === 'available' || !origin) {
-        return valhallaPlan;
+      if (valhallaResult.primaryRoute.status === 'available') {
+        let merged = [...valhallaResult.routes];
+        if (
+          merged.length < maxOptions &&
+          (mode === 'walking' || mode === 'bike') &&
+          (!origin || this.isWithinCampus(origin))
+        ) {
+          const graphOptions = await this.findCampusGraphRouteAlternatives(
+            origin,
+            destination,
+            mode,
+            maxOptions
+          );
+          for (const gRoute of graphOptions) {
+            if (merged.length >= maxOptions) break;
+            if (
+              gRoute.status === 'available' &&
+              merged.every((existing) => this.areRoutesGenuinelyDistinct(existing, gRoute))
+            ) {
+              merged.push(gRoute);
+            }
+          }
+        }
+        const annotated = this.assignRouteCorridorDescriptions(merged.slice(0, maxOptions), landmarks);
+        return { primaryRoute: annotated[0], routes: annotated };
+      }
+      if (!origin) {
+        return valhallaResult;
       }
 
       options?.onPhaseChange?.('fallback');
+      const graphRoutes = await this.findCampusGraphRouteAlternatives(
+        origin,
+        destination,
+        mode,
+        maxOptions
+      );
+      const valhallaPlan = valhallaResult.primaryRoute;
+      const fallbackNote =
+        valhallaPlan.errorCode === 'UNSUPPORTED_MODE'
+          ? 'Valhalla does not support verified wheelchair routing; using the verified campus graph.'
+          : `Valhalla unavailable (${valhallaPlan.errorCode || 'no route'}); using the verified campus graph fallback.`;
+
+      if (graphRoutes.length > 0 && graphRoutes[0].status === 'available') {
+        const annotated = this.assignRouteCorridorDescriptions(graphRoutes, landmarks).map((r) => ({
+          ...r,
+          notes: [r.notes, fallbackNote].filter(Boolean).join(' '),
+        }));
+        return { primaryRoute: annotated[0], routes: annotated };
+      }
+
       const campusPlan = await this.calculateCampusGraphRoute(origin, destination, mode);
-      const fallbackNote = valhallaPlan.errorCode === 'UNSUPPORTED_MODE'
-        ? 'Valhalla does not support verified wheelchair routing; using the verified campus graph.'
-        : `Valhalla unavailable (${valhallaPlan.errorCode || 'no route'}); using the verified campus graph fallback.`;
-      return {
+      const enrichedFallback: RoutePlan = {
         ...campusPlan,
-        errorCode: campusPlan.status === 'available' ? undefined : (campusPlan.errorCode || valhallaPlan.errorCode),
-        notes: [campusPlan.notes, fallbackNote, campusPlan.status === 'available' ? '' : valhallaPlan.unreachableReason]
+        errorCode:
+          campusPlan.status === 'available'
+            ? undefined
+            : campusPlan.errorCode || valhallaPlan.errorCode,
+        notes: [
+          campusPlan.notes,
+          fallbackNote,
+          campusPlan.status === 'available' ? '' : valhallaPlan.unreachableReason,
+        ]
           .filter(Boolean)
           .join(' '),
+      };
+      return {
+        primaryRoute: enrichedFallback,
+        routes: enrichedFallback.status === 'available' ? [enrichedFallback] : [],
       };
     }
 
     options?.onPhaseChange?.('searching');
 
-    // 0. Immediate Arrival Check (Fixes BH-1 794m bug when standing at gate in campus graph mode)
+    // 0. Immediate Arrival Check
     const targetCoord = destination.entranceCoordinates || destination.coordinates;
     if (origin && targetCoord) {
       const directDist = this.calculateStraightLineMeters(origin, targetCoord);
       if (directDist <= 35) {
-        return {
+        const arrived: RoutePlan = {
+          id: 'route_opt_0',
           origin,
           destination,
           mode,
@@ -1075,33 +1169,44 @@ export class RoutingService implements IRoutingService {
           ],
           isVerifiedRoute: true,
           sourceEngine: 'campus_graph',
+          corridorLabel: 'At destination',
+          routeSummary: 'You are already at this destination entrance.',
           notes: 'You are already at this destination entrance.',
           isAlreadyAtDestination: true,
         };
+        return { primaryRoute: arrived, routes: [arrived] };
       }
     }
 
-    // 1. Primary Routing Engine: Verified Campus Routing Graph
-    const campusPlan = await this.calculateCampusGraphRoute(origin, destination, mode);
-    if (campusPlan.status === 'available') {
-      return campusPlan;
+    // 1. Primary Routing Engine: Verified Campus Routing Graph (multiple distinct corridors)
+    const graphRoutes = await this.findCampusGraphRouteAlternatives(
+      origin,
+      destination,
+      mode,
+      maxOptions
+    );
+    if (graphRoutes.length > 0 && graphRoutes[0].status === 'available') {
+      const annotated = this.assignRouteCorridorDescriptions(graphRoutes, landmarks);
+      return { primaryRoute: annotated[0], routes: annotated };
     }
 
-    // If Building 41 lacks administrator-confirmed entrance, preserve the verified unavailable state (no artificial shortcut).
+    const campusPlan = graphRoutes[0] || (await this.calculateCampusGraphRoute(origin, destination, mode));
+
     if (destination.id === 'building-41' && !destination.isEntranceConfirmed) {
-      return campusPlan;
+      return { primaryRoute: campusPlan, routes: [] };
     }
 
     options?.onPhaseChange?.('fallback');
-    const valhallaPlan = await this.calculateValhallaRoute(origin, destination, mode, options);
-    if (valhallaPlan.errorCode === 'REQUEST_CANCELLED' || options?.signal?.aborted) {
-      return valhallaPlan;
+    const valhallaResult = await this.calculateValhallaRouteOptions(origin, destination, mode, options);
+    if (valhallaResult.primaryRoute.errorCode === 'REQUEST_CANCELLED' || options?.signal?.aborted) {
+      return valhallaResult;
     }
-    if (valhallaPlan.status === 'available') {
-      return valhallaPlan;
+    if (valhallaResult.primaryRoute.status === 'available') {
+      const annotated = this.assignRouteCorridorDescriptions(valhallaResult.routes, landmarks);
+      return { primaryRoute: annotated[0], routes: annotated };
     }
 
-    // 2. Secondary Optional Fallback: Geoapify Routing API (for public walking / cycling / driving)
+    // 2. Secondary Optional Fallback: Geoapify Routing API
     if (mode !== 'wheelchair' && origin && destination.coordinates && geoapifyService.isConfigured()) {
       try {
         const destCoord = destination.entranceCoordinates || destination.coordinates;
@@ -1117,7 +1222,8 @@ export class RoutingService implements IRoutingService {
             pathName: 'Public Road Pathway',
           }));
 
-          return {
+          const geoPlan: RoutePlan = {
+            id: 'route_opt_0',
             origin,
             destination,
             mode,
@@ -1128,19 +1234,129 @@ export class RoutingService implements IRoutingService {
             pathCoordinates: geoapifyResult.coordinates,
             instructions,
             isVerifiedRoute: false,
-            notes: `Valhalla unavailable: ${valhallaPlan.unreachableReason || 'no Valhalla route was returned.'} Route calculated via Geoapify Public Road Routing API and remains unverified; campus path survey pending.`,
+            notes: `Valhalla unavailable: ${valhallaResult.primaryRoute.unreachableReason || 'no Valhalla route was returned.'} Route calculated via Geoapify Public Road Routing API and remains unverified; campus path survey pending.`,
           };
+          const annotated = this.assignRouteCorridorDescriptions([geoPlan], landmarks);
+          return { primaryRoute: annotated[0], routes: annotated };
         }
       } catch (err) {
         console.warn('Geoapify route fallback failed gracefully:', err);
       }
     }
 
-    // Keep the campus plan's unavailable state; never substitute a straight line.
-    return {
+    const unavailablePlan: RoutePlan = {
       ...campusPlan,
-      notes: [campusPlan.notes, valhallaPlan.unreachableReason].filter(Boolean).join(' '),
+      notes: [campusPlan.notes, valhallaResult.primaryRoute.unreachableReason].filter(Boolean).join(' '),
     };
+    return { primaryRoute: unavailablePlan, routes: [] };
+  }
+
+  private convertValhallaPayloadToRoutePlan(
+    parsed: ValhallaParsedRoute,
+    origin: Coordinates,
+    destination: CampusLocation,
+    mode: NavigationMode,
+    target: Coordinates,
+    optionIdx: number
+  ): RoutePlan {
+    const instructions: TurnInstruction[] = parsed.steps.map((step, index) => {
+      const maneuver = mapValhallaManeuver(step);
+      const roadLabel =
+        step.streetNames && step.streetNames.length > 0
+          ? step.streetNames.join(' / ')
+          : maneuver === 'arrive'
+          ? destination.shortName || destination.name
+          : '';
+      return {
+        id: `valhalla_${optionIdx}_inst_${index}`,
+        instruction: step.instruction,
+        maneuver,
+        distanceMeters: step.distanceMeters,
+        durationSeconds: step.durationSeconds,
+        coordinates: step.coordinates,
+        pathName: roadLabel,
+        streetNames: step.streetNames,
+        startShapeIndex: step.beginShapeIndex,
+      };
+    });
+
+    if (instructions.length === 0) {
+      instructions.push({
+        id: `valhalla_${optionIdx}_inst_depart`,
+        instruction: 'Continue along the calculated route',
+        maneuver: 'depart',
+        distanceMeters: parsed.distanceMeters,
+        durationSeconds: parsed.durationSeconds,
+        coordinates: parsed.pathCoordinates[0],
+        pathName: destination.shortName || destination.name,
+        startShapeIndex: 0,
+      });
+    }
+    if (instructions[instructions.length - 1]?.maneuver !== 'arrive') {
+      instructions.push({
+        id: `valhalla_${optionIdx}_inst_arrive`,
+        instruction: `Arrive at ${destination.shortName || destination.name}`,
+        maneuver: 'arrive',
+        distanceMeters: 0,
+        durationSeconds: 0,
+        coordinates: target,
+        pathName: destination.shortName || destination.name,
+        startShapeIndex: parsed.pathCoordinates.length - 1,
+      });
+    }
+
+    const hasPendingEntrance =
+      destination.isEntranceConfirmed === false ||
+      destination.roadConnectivityStatus === 'pending_verification' ||
+      destination.id === 'block-26' ||
+      destination.id === 'block-27';
+
+    return {
+      id: `valhalla_opt_${optionIdx}`,
+      origin,
+      destination,
+      mode,
+      status: 'available',
+      sourceEngine: 'valhalla',
+      distanceMeters: parsed.distanceMeters,
+      estimatedTimeMinutes: Math.max(1, Math.round(parsed.durationSeconds / 60)),
+      pathCoordinates: parsed.pathCoordinates,
+      instructions,
+      isVerifiedRoute: false,
+      notes: [
+        'Calculated by Valhalla using OpenStreetMap; route and access rules are not campus-verified, and live campus road closures are not applied.',
+        hasPendingEntrance
+          ? 'Destination entrance is pending physical verification; route endpoint must not be treated as a confirmed entrance.'
+          : '',
+        destination.id === 'block-26' || destination.id === 'block-27'
+          ? 'This block uses the shared Block 25-28 complex coordinate; it is not an individually surveyed entrance.'
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    };
+  }
+
+  public async calculateValhallaRouteOptions(
+    origin: Coordinates | null,
+    destination: CampusLocation,
+    mode: NavigationMode,
+    options?: {
+      signal?: AbortSignal;
+      onPhaseChange?: (phase: 'searching' | 'fallback') => void;
+    }
+  ): Promise<RouteAlternativesResult> {
+    const plan = await this.calculateValhallaRoute(origin, destination, mode, options);
+    if (plan.status !== 'available' || !origin) {
+      return { primaryRoute: plan, routes: [] };
+    }
+    const collected = (plan as RoutePlan & { _valhallaRoutes?: RoutePlan[] })._valhallaRoutes;
+    const cleanRoutes = (collected && collected.length > 0 ? collected : [plan]).map((r) => {
+      const copy = { ...r };
+      delete (copy as any)._valhallaRoutes;
+      return copy;
+    });
+    return { primaryRoute: cleanRoutes[0], routes: cleanRoutes };
   }
 
   public async calculateValhallaRoute(
@@ -1239,76 +1455,39 @@ export class RoutingService implements IRoutingService {
       };
     }
 
-    const instructions: TurnInstruction[] = result.steps.map((step, index) => {
-      const maneuver = mapValhallaManeuver(step);
-      const roadLabel =
-        step.streetNames && step.streetNames.length > 0
-          ? step.streetNames.join(' / ')
-          : maneuver === 'arrive'
-          ? (destination.shortName || destination.name)
-          : '';
-      return {
-        id: `valhalla_inst_${index}`,
-        instruction: step.instruction,
-        maneuver,
-        distanceMeters: step.distanceMeters,
-        durationSeconds: step.durationSeconds,
-        coordinates: step.coordinates,
-        pathName: roadLabel,
-        streetNames: step.streetNames,
-        startShapeIndex: step.beginShapeIndex,
-      };
-    });
-
-    if (instructions.length === 0) {
-      instructions.push({
-        id: 'valhalla_inst_depart',
-        instruction: 'Continue along the calculated route',
-        maneuver: 'depart',
+    const primaryPlan = this.convertValhallaPayloadToRoutePlan(
+      {
+        pathCoordinates: result.pathCoordinates,
         distanceMeters: result.distanceMeters,
         durationSeconds: result.durationSeconds,
-        coordinates: result.pathCoordinates[0],
-        pathName: destination.shortName || destination.name,
-        startShapeIndex: 0,
-      });
-    }
-    if (instructions[instructions.length - 1]?.maneuver !== 'arrive') {
-      instructions.push({
-        id: 'valhalla_inst_arrive',
-        instruction: `Arrive at ${destination.shortName || destination.name}`,
-        maneuver: 'arrive',
-        distanceMeters: 0,
-        durationSeconds: 0,
-        coordinates: target,
-        pathName: destination.shortName || destination.name,
-        startShapeIndex: result.pathCoordinates.length - 1,
-      });
-    }
-
-    const hasPendingEntrance =
-      destination.isEntranceConfirmed === false ||
-      destination.roadConnectivityStatus === 'pending_verification' ||
-      destination.id === 'block-26' ||
-      destination.id === 'block-27';
-    return {
+        steps: result.steps,
+      },
       origin,
       destination,
       mode,
-      status: 'available',
-      sourceEngine: 'valhalla',
-      distanceMeters: result.distanceMeters,
-      estimatedTimeMinutes: Math.max(1, Math.round(result.durationSeconds / 60)),
-      pathCoordinates: result.pathCoordinates,
-      instructions,
-      isVerifiedRoute: false,
-      notes: [
-        'Calculated by Valhalla using OpenStreetMap; route and access rules are not campus-verified, and live campus road closures are not applied.',
-        hasPendingEntrance ? 'Destination entrance is pending physical verification; route endpoint must not be treated as a confirmed entrance.' : '',
-        destination.id === 'block-26' || destination.id === 'block-27'
-          ? 'This block uses the shared Block 25-28 complex coordinate; it is not an individually surveyed entrance.'
-          : '',
-      ].filter(Boolean).join(' '),
-    };
+      target,
+      0
+    );
+
+    const valhallaRoutes: RoutePlan[] = [primaryPlan];
+    if (Array.isArray(result.alternates) && result.alternates.length > 0) {
+      result.alternates.forEach((alt, idx) => {
+        const altPlan = this.convertValhallaPayloadToRoutePlan(
+          alt,
+          origin,
+          destination,
+          mode,
+          target,
+          idx + 1
+        );
+        if (valhallaRoutes.every((existing) => this.areRoutesGenuinelyDistinct(existing, altPlan))) {
+          valhallaRoutes.push(altPlan);
+        }
+      });
+    }
+
+    (primaryPlan as RoutePlan & { _valhallaRoutes?: RoutePlan[] })._valhallaRoutes = valhallaRoutes;
+    return primaryPlan;
   }
 
   /**
@@ -1425,6 +1604,293 @@ export class RoutingService implements IRoutingService {
   }
 
   /**
+   * Checks if two valid routes traverse genuinely different physical corridors
+   * (avoiding duplicates or micro sidewalk variations).
+   */
+  public areRoutesGenuinelyDistinct(routeA: RoutePlan, routeB: RoutePlan): boolean {
+    if (routeA.pathCoordinates.length < 2 || routeB.pathCoordinates.length < 2) return false;
+
+    if (routeA.edgeIds && routeA.edgeIds.length > 0 && routeB.edgeIds && routeB.edgeIds.length > 0) {
+      const baseEdge = (id: string) => id.replace(/_(fwd|rev)$/, '');
+      const setA = new Set(routeA.edgeIds.map(baseEdge));
+      const setB = routeB.edgeIds.map(baseEdge);
+      const overlapCount = setB.filter((id) => setA.has(id)).length;
+      const overlapRatio = overlapCount / Math.max(1, Math.min(setA.size, setB.length));
+      if (overlapRatio > 0.78) {
+        return false;
+      }
+    }
+
+    const interiorMetrics = (source: Coordinates[], targetPolyline: Coordinates[]) => {
+      let maxDev = 0;
+      let distinctLen = 0;
+      for (let i = 0; i < source.length - 1; i++) {
+        const segA = source[i];
+        const segB = source[i + 1];
+        const segLen = this.calculateStraightLineMeters(segA, segB);
+        const mid = { lat: (segA.lat + segB.lat) / 2, lng: (segA.lng + segB.lng) / 2 };
+        const snapMid = this.snapPointToPolyline(mid, targetPolyline, 500);
+        const snapPt = this.snapPointToPolyline(segB, targetPolyline, 500);
+        maxDev = Math.max(maxDev, snapMid.distanceToRoute, snapPt.distanceToRoute);
+        if (snapMid.distanceToRoute >= 14) {
+          distinctLen += segLen;
+        }
+      }
+      return { maxDev, distinctLen };
+    };
+
+    const mBtoA = interiorMetrics(routeB.pathCoordinates, routeA.pathCoordinates);
+    const mAtoB = interiorMetrics(routeA.pathCoordinates, routeB.pathCoordinates);
+    const maxDeviation = Math.max(mBtoA.maxDev, mAtoB.maxDev);
+    const distinctLength = Math.max(mBtoA.distinctLen, mAtoB.distinctLen);
+    const minRequiredDistinctLen = Math.min(35, Math.max(18, routeB.distanceMeters * 0.2));
+
+    if (maxDeviation < 15 || distinctLength < minRequiredDistinctLen) {
+      return false;
+    }
+
+    const shortest = Math.min(routeA.distanceMeters, routeB.distanceMeters);
+    const longest = Math.max(routeA.distanceMeters, routeB.distanceMeters);
+    if (shortest > 0 && longest > Math.max(shortest * 2.2, shortest + 250)) {
+      return false;
+    }
+
+    return true;
+  }
+
+  /**
+   * Computes interior polyline proximity and direction vector from closest point on path to landmark.
+   */
+  private measureLandmarkProximityToRoute(
+    landmark: CampusLocation,
+    polyline: Coordinates[]
+  ): { distanceMeters: number; dx: number; dy: number; fractionAlong: number } | null {
+    if (!landmark.coordinates || polyline.length < 2) return null;
+    const snap = this.snapPointToPolyline(landmark.coordinates, polyline, 500);
+    const cosLat = Math.cos((landmark.coordinates.lat * Math.PI) / 180);
+    const dx = (landmark.coordinates.lng - snap.snappedPoint.lng) * cosLat * 111320;
+    const dy = (landmark.coordinates.lat - snap.snappedPoint.lat) * 111320;
+    const fractionAlong = (snap.segmentIndex + snap.fraction) / Math.max(1, polyline.length - 1);
+    return {
+      distanceMeters: snap.distanceToRoute,
+      dx,
+      dy,
+      fractionAlong,
+    };
+  }
+
+  /**
+   * Dynamically annotates routes with human-readable corridor descriptions derived
+   * exclusively from actual route geometry, road names, and nearby registered campus landmarks.
+   */
+  public assignRouteCorridorDescriptions(
+    routes: RoutePlan[],
+    landmarksInput?: CampusLocation[]
+  ): RoutePlan[] {
+    if (routes.length === 0) return [];
+    const rawLandmarks =
+      landmarksInput && landmarksInput.length > 0
+        ? landmarksInput
+        : Array.isArray(CAMPUS_LOCATIONS)
+        ? CAMPUS_LOCATIONS
+        : [];
+
+    const firstRoute = routes[0];
+    const originCoord = firstRoute.origin || firstRoute.pathCoordinates[0];
+    const destCoord =
+      firstRoute.destination.entranceCoordinates ||
+      firstRoute.destination.coordinates ||
+      firstRoute.pathCoordinates[firstRoute.pathCoordinates.length - 1];
+
+    // Prefer user-confirmed / custom landmarks and exclude legacy shared/archived duplicates
+    const usableLandmarks = rawLandmarks
+      .filter((loc) => {
+        if (!loc.coordinates) return false;
+        if (loc.id === firstRoute.destination.id) return false;
+        if (loc.id === 'block-26' || loc.id === 'block-27' || loc.id === 'gate-1') return false;
+        if (loc.verificationStatus === 'pending_survey' || loc.verificationStatus === 'archived_pending_confirmation') {
+          return false;
+        }
+        if (originCoord && this.calculateStraightLineMeters(originCoord, loc.coordinates) < 22) {
+          return false;
+        }
+        if (destCoord && this.calculateStraightLineMeters(destCoord, loc.coordinates) < 22) {
+          return false;
+        }
+        return Boolean((loc.shortName || loc.name || '').trim());
+      })
+      .sort((a, b) => {
+        const scoreA = a.verificationStatus === 'user_confirmed_candidate' ? 2 : 1;
+        const scoreB = b.verificationStatus === 'user_confirmed_candidate' ? 2 : 1;
+        return scoreB - scoreA;
+      });
+
+    // Deduplicate landmarks that share nearly identical coordinates (<12m), preferring user-confirmed entries
+    const dedupedLandmarks: CampusLocation[] = [];
+    for (const lm of usableLandmarks) {
+      if (
+        !dedupedLandmarks.some(
+          (kept) =>
+            kept.coordinates &&
+            lm.coordinates &&
+            this.calculateStraightLineMeters(kept.coordinates, lm.coordinates) < 12
+        )
+      ) {
+        dedupedLandmarks.push(lm);
+      }
+    }
+
+    const ordered = [...routes];
+    const minDistance = Math.min(...ordered.map((r) => r.distanceMeters));
+    const proximitiesPerRoute = ordered.map((route) => {
+      const list = dedupedLandmarks
+        .map((lm) => {
+          const prox = this.measureLandmarkProximityToRoute(lm, route.pathCoordinates);
+          if (!prox || prox.distanceMeters > 45) return null;
+          return { loc: lm, name: lm.shortName || lm.name, ...prox };
+        })
+        .filter((x): x is NonNullable<typeof x> => Boolean(x))
+        .sort((a, b) => a.distanceMeters - b.distanceMeters);
+      return list;
+    });
+
+    const usedLabels = new Set<string>();
+
+    return ordered.map((route, idx) => {
+      const nearby = proximitiesPerRoute[idx];
+      const otherProximities = proximitiesPerRoute.filter((_, j) => j !== idx);
+
+      // Find opposite-side "Between A and B" landmark pairs within <= 36m of route
+      type PairCandidate = {
+        label: string;
+        names: string[];
+        score: number;
+      };
+      const betweenPairs: PairCandidate[] = [];
+      for (let i = 0; i < nearby.length; i++) {
+        for (let j = i + 1; j < nearby.length; j++) {
+          const a = nearby[i];
+          const b = nearby[j];
+          if (a.distanceMeters > 36 || b.distanceMeters > 36) continue;
+          const magA = Math.hypot(a.dx, a.dy);
+          const magB = Math.hypot(b.dx, b.dy);
+          if (magA < 2 || magB < 2) continue;
+          const dot = (a.dx * b.dx + a.dy * b.dy) / (magA * magB);
+          // Path runs between A and B when landmarks lie on opposite flanks
+          if (dot > -0.2) continue;
+
+          // Reward pairs that clearly distinguish this route from alternative routes
+          const alsoNearOnOther = otherProximities.some(
+            (otherList) =>
+              otherList.some((x) => x.loc.id === a.loc.id && x.distanceMeters <= 32) &&
+              otherList.some((x) => x.loc.id === b.loc.id && x.distanceMeters <= 32)
+          );
+          const aOtherDist = otherProximities.reduce((m, o) => {
+            const found = o.find((x) => x.loc.id === a.loc.id);
+            return Math.min(m, found ? found.distanceMeters : 999);
+          }, 999);
+          const bOtherDist = otherProximities.reduce((m, o) => {
+            const found = o.find((x) => x.loc.id === b.loc.id);
+            return Math.min(m, found ? found.distanceMeters : 999);
+          }, 999);
+          const pairIsExclusive =
+            otherProximities.length > 0 &&
+            !alsoNearOnOther &&
+            (aOtherDist > a.distanceMeters + 12 || bOtherDist > b.distanceMeters + 12);
+          const priorityBonus =
+            (a.loc.verificationStatus === 'user_confirmed_candidate' ? 0 : 12) +
+            (b.loc.verificationStatus === 'user_confirmed_candidate' ? 0 : 12);
+          const pairLabel = `Between ${a.name} and ${b.name}`;
+          const score =
+            (a.distanceMeters + b.distanceMeters) / 2 +
+            priorityBonus -
+            (pairIsExclusive ? 22 : 0) +
+            (alsoNearOnOther ? 35 : 0) +
+            (usedLabels.has(pairLabel) ? 50 : 0);
+          betweenPairs.push({ label: pairLabel, names: [a.name, b.name], score });
+        }
+      }
+      betweenPairs.sort((a, b) => a.score - b.score);
+
+      // Find single discriminating "Alongside X" / "Via X" landmark
+      const singleCandidates = nearby
+        .filter((item) => item.distanceMeters <= 40)
+        .map((item) => {
+          const otherDist = otherProximities.reduce((minD, otherList) => {
+            const found = otherList.find((x) => x.loc.id === item.loc.id);
+            return Math.min(minD, found ? found.distanceMeters : 999);
+          }, 999);
+          const isExclusive = otherProximities.length > 0 && otherDist > item.distanceMeters + 14;
+          const label = `Alongside ${item.name}`;
+          const score =
+            item.distanceMeters +
+            (item.loc.verificationStatus === 'user_confirmed_candidate' ? 0 : 10) -
+            (isExclusive ? 22 : 0) +
+            (usedLabels.has(label) ? 45 : 0);
+          return { label, names: [item.name], score, isExclusive, dist: item.distanceMeters };
+        })
+        .sort((a, b) => a.score - b.score);
+
+      const distinctPathNames = Array.from(
+        new Set(
+          route.instructions
+            .map((inst) => inst.pathName)
+            .filter(
+              (name) =>
+                Boolean(name) &&
+                !name.includes(route.destination.shortName || route.destination.name) &&
+                name !== 'Campus Pathway'
+            )
+        )
+      );
+
+      let corridorLabel = '';
+      let viaLandmarks: string[] = [];
+
+      const bestBetween = betweenPairs[0];
+      const bestSingle = singleCandidates[0];
+
+      if (bestBetween && (!bestSingle || !bestSingle.isExclusive || bestBetween.score <= bestSingle.score + 8)) {
+        corridorLabel = bestBetween.label;
+        viaLandmarks = bestBetween.names;
+      } else if (bestSingle) {
+        corridorLabel = bestSingle.label;
+        viaLandmarks = bestSingle.names;
+      } else if (distinctPathNames.length > 0) {
+        corridorLabel = `Via ${distinctPathNames.slice(0, 2).join(' & ')}`;
+      } else {
+        corridorLabel = idx === 0 ? 'Fastest verified path' : `Alternate path ${idx + 1}`;
+      }
+
+      if (usedLabels.has(corridorLabel)) {
+        const extraLandmark = nearby.find((n) => !viaLandmarks.includes(n.name));
+        if (extraLandmark) {
+          corridorLabel = `${corridorLabel} via ${extraLandmark.name}`;
+        } else if (distinctPathNames[0] && !corridorLabel.includes(distinctPathNames[0])) {
+          corridorLabel = `${corridorLabel} (${distinctPathNames[0]})`;
+        } else {
+          corridorLabel = `${corridorLabel} (${idx === 0 ? 'Shortest' : `Option ${idx + 1}`})`;
+        }
+      }
+      usedLabels.add(corridorLabel);
+
+      const pathDesc = distinctPathNames.length > 0 ? distinctPathNames[0] : 'verified campus pathway';
+      const landmarkPhrase =
+        viaLandmarks.length > 0 ? `Passing near ${viaLandmarks.join(' & ')}` : `Along ${pathDesc}`;
+      const fastestTag = ordered.length > 1 && route.distanceMeters === minDistance ? 'Shortest route · ' : '';
+      const routeSummary = `${fastestTag}${landmarkPhrase} via ${pathDesc}`;
+
+      return {
+        ...route,
+        id: route.id || `route_opt_${idx}`,
+        corridorLabel,
+        routeSummary,
+        viaLandmarks,
+      };
+    });
+  }
+
+  /**
    * Calculate route using the authoritative campus road and pathway graph
    */
   public async calculateCampusGraphRoute(
@@ -1432,6 +1898,19 @@ export class RoutingService implements IRoutingService {
     destination: CampusLocation,
     mode: NavigationMode
   ): Promise<RoutePlan> {
+    const routes = await this.findCampusGraphRouteAlternatives(origin, destination, mode, 1);
+    return routes[0];
+  }
+
+  /**
+   * Discovers multiple genuinely distinct, collision-free routes on the verified campus network.
+   */
+  public async findCampusGraphRouteAlternatives(
+    origin: Coordinates | null,
+    destination: CampusLocation,
+    mode: NavigationMode,
+    maxOptions = 3
+  ): Promise<RoutePlan[]> {
     const isFallbackOrigin = !origin;
 
     // If no origin GPS is provided or user is off campus, snap origin to Main Gate 1
@@ -1493,19 +1972,21 @@ export class RoutingService implements IRoutingService {
     const destNode = destPool[0]?.node || null;
 
     if (!destNode || !startNode) {
-      return {
-        origin: effectiveOrigin,
-        destination,
-        mode,
-        status: 'error',
-        errorCode: 'GRAPH_DISCONNECTED',
-        distanceMeters: 0,
-        estimatedTimeMinutes: 0,
-        pathCoordinates: [],
-        instructions: [],
-        isVerifiedRoute: false,
-        unreachableReason: 'Campus routing node could not be resolved for this location.',
-      };
+      return [
+        {
+          origin: effectiveOrigin,
+          destination,
+          mode,
+          status: 'error',
+          errorCode: 'GRAPH_DISCONNECTED',
+          distanceMeters: 0,
+          estimatedTimeMinutes: 0,
+          pathCoordinates: [],
+          instructions: [],
+          isVerifiedRoute: false,
+          unreachableReason: 'Campus routing node could not be resolved for this location.',
+        },
+      ];
     }
 
     // Real connectivity validation for candidate locations awaiting physical entrance confirmation
@@ -1519,78 +2000,86 @@ export class RoutingService implements IRoutingService {
       !hasConnectedDest &&
       destNode.componentId !== 1
     ) {
-      return {
-        origin: effectiveOrigin,
-        destination,
-        mode,
-        status: 'unavailable',
-        errorCode: 'GRAPH_DISCONNECTED',
-        distanceMeters: 0,
-        estimatedTimeMinutes: 0,
-        pathCoordinates: [],
-        instructions: [],
-        isVerifiedRoute: false,
-        unreachableReason: `Verified route unavailable: No connected verified road access point was found near ${destination.shortName || destination.name}. Fake shortcuts are not simulated.`,
-      };
+      return [
+        {
+          origin: effectiveOrigin,
+          destination,
+          mode,
+          status: 'unavailable',
+          errorCode: 'GRAPH_DISCONNECTED',
+          distanceMeters: 0,
+          estimatedTimeMinutes: 0,
+          pathCoordinates: [],
+          instructions: [],
+          isVerifiedRoute: false,
+          unreachableReason: `Verified route unavailable: No connected verified road access point was found near ${destination.shortName || destination.name}. Fake shortcuts are not simulated.`,
+        },
+      ];
     }
 
     // Specific verification guard for Building 41 (field coordinates):
     // Requires administrator confirmation and restricts to verified pedestrian walkway
     if (destination.id === 'building-41') {
       if (!destination.isEntranceConfirmed) {
-        return {
-          origin: effectiveOrigin,
-          destination,
-          mode,
-          status: 'unavailable',
-          distanceMeters: 0,
-          estimatedTimeMinutes: 0,
-          pathCoordinates: [],
-          instructions: [],
-          isVerifiedRoute: false,
-          unreachableReason:
-            'Verified route unavailable: Entrance coordinates for Building 41 require university administrator confirmation before live navigation can proceed.',
-        };
+        return [
+          {
+            origin: effectiveOrigin,
+            destination,
+            mode,
+            status: 'unavailable',
+            distanceMeters: 0,
+            estimatedTimeMinutes: 0,
+            pathCoordinates: [],
+            instructions: [],
+            isVerifiedRoute: false,
+            unreachableReason:
+              'Verified route unavailable: Entrance coordinates for Building 41 require university administrator confirmation before live navigation can proceed.',
+          },
+        ];
       }
 
       // Wheelchair accessibility unverified for user-provided field coordinates
       if (mode === 'wheelchair') {
-        return {
-          origin: effectiveOrigin,
-          destination,
-          mode,
-          status: 'unavailable',
-          distanceMeters: 0,
-          estimatedTimeMinutes: 0,
-          pathCoordinates: [],
-          instructions: [],
-          isVerifiedRoute: false,
-          accessibilityNotice:
-            'Step-free entrance unavailable. Step-free ramp accessibility has not been verified for user-provided field coordinates.',
-          unreachableReason:
-            'Verified route unavailable: Step-free ramp accessibility has not been verified for user-provided field coordinates. Physical survey pending.',
-        };
+        return [
+          {
+            origin: effectiveOrigin,
+            destination,
+            mode,
+            status: 'unavailable',
+            distanceMeters: 0,
+            estimatedTimeMinutes: 0,
+            pathCoordinates: [],
+            instructions: [],
+            isVerifiedRoute: false,
+            accessibilityNotice:
+              'Step-free entrance unavailable. Step-free ramp accessibility has not been verified for user-provided field coordinates.',
+            unreachableReason:
+              'Verified route unavailable: Step-free ramp accessibility has not been verified for user-provided field coordinates. Physical survey pending.',
+          },
+        ];
       }
     }
 
     // Wheelchair validation check
     if (mode === 'wheelchair') {
       if (destNode.isEntrance && destNode.hasStepFreeRamp === false) {
-        return {
-          origin: effectiveOrigin,
-          destination,
-          mode,
-          status: 'unavailable',
-          distanceMeters: 0,
-          estimatedTimeMinutes: 0,
-          pathCoordinates: [],
-          instructions: [],
-          isVerifiedRoute: false,
-          accessibilityNotice:
-            'Step-free entrance unavailable. This building plinth has physical steps and lacks a verified ramp. Physical ramp installation/survey pending.',
-          unreachableReason:
-            'No verified step-free accessible route exists to this building entrance.',
-        };
+        return [
+          {
+            origin: effectiveOrigin,
+            destination,
+            mode,
+            status: 'unavailable',
+            distanceMeters: 0,
+            estimatedTimeMinutes: 0,
+            pathCoordinates: [],
+            instructions: [],
+            isVerifiedRoute: false,
+            accessibilityNotice:
+              'Step-free entrance unavailable. This building plinth has physical steps and lacks a verified ramp. Physical ramp installation/survey pending.',
+            unreachableReason:
+              'No verified step-free accessible route exists to this building entrance.',
+          },
+        ];
       }
     }
 
@@ -1600,7 +2089,7 @@ export class RoutingService implements IRoutingService {
     let carNotice: string | undefined;
 
     if (mode === 'car') {
-      const modeConfig = NAVIGATION_MODES.find((m) => m.id === 'car');
+      const carModeConfig = NAVIGATION_MODES.find((m) => m.id === 'car');
       // If destination is in pedestrian zone, route car to nearest parking
       const isPedestrianOnly = ![
         'gate-1',
@@ -1612,7 +2101,7 @@ export class RoutingService implements IRoutingService {
         'gate-2',
       ].includes(destination.id);
 
-      if (isPedestrianOnly && !modeConfig?.allowedOnPedestrianSpine) {
+      if (isPedestrianOnly && !carModeConfig?.allowedOnPedestrianSpine) {
         // Find nearest parking to destination
         const parkingNodes = ['10211981074', 'n_gate1_parking'].filter((id) => Boolean(this.graph.nodes[id]));
         let bestParkingId = parkingNodes[0] || '10211981074';
@@ -1686,22 +2175,35 @@ export class RoutingService implements IRoutingService {
     let lastCollisionName: string | null = null;
     let foundAnyConnectedPath = false;
 
-    const maxPairAttempts = Math.min(10, candidatePairs.length);
-    for (let pairIdx = 0; pairIdx < maxPairAttempts; pairIdx++) {
-      const { startCand, destCand } = candidatePairs[pairIdx];
+    const closureNotice =
+      activeClosures.length > 0
+        ? `Route adjusted to bypass campus road closure: ${activeClosures.map((c) => c.title).join('; ')}`
+        : undefined;
+
+    const entranceNotice =
+      destination.isEntranceConfirmed === false
+        ? `${destination.shortName || destination.name} entrance is pending on-ground physical survey. Navigation guides you to the nearest verified road access point.`
+        : undefined;
+
+    const compileCandidate = (
+      startCand: { node: CampusGraphNode; snap: typeof snappedOrigin },
+      destCand: { node: CampusGraphNode; snap: typeof snappedDest },
+      penalizedEdgeIds?: Set<string>,
+      seedExcludedEdgeIds?: Set<string>
+    ): { plan: RoutePlan; edges: CampusGraphEdge[] } | null => {
       const candStartNode = startCand.node;
       const candDestNode = destCand.node;
       const targetNodeId = fixedParkingTargetId || candDestNode.id;
       const candSnappedOrigin = startCand.snap;
       const candSnappedDest = fixedParkingTargetId ? null : destCand.snap;
 
-      const excludedEdgeIds = new Set<string>();
+      const excludedEdgeIds = new Set<string>(seedExcludedEdgeIds ? Array.from(seedExcludedEdgeIds) : []);
       for (let collisionPass = 0; collisionPass < 3; collisionPass++) {
         const pathResult = this.findShortestPath(
           candStartNode.id,
           targetNodeId,
           mode,
-          undefined,
+          penalizedEdgeIds,
           excludedEdgeIds.size > 0 ? excludedEdgeIds : undefined
         );
         if (!pathResult) break;
@@ -1881,17 +2383,7 @@ export class RoutingService implements IRoutingService {
           break;
         }
 
-        const closureNotice =
-          activeClosures.length > 0
-            ? `Route adjusted to bypass campus road closure: ${activeClosures.map((c) => c.title).join('; ')}`
-            : undefined;
-
-        const entranceNotice =
-          destination.isEntranceConfirmed === false
-            ? `${destination.shortName || destination.name} entrance is pending on-ground physical survey. Navigation guides you to the nearest verified road access point.`
-            : undefined;
-
-        return {
+        const plan: RoutePlan = {
           origin: effectiveOrigin,
           destination,
           mode,
@@ -1902,6 +2394,7 @@ export class RoutingService implements IRoutingService {
           pathCoordinates: compiledCoords,
           instructions,
           isVerifiedRoute: true,
+          edgeIds: pathResult.edges.map((e) => e.id),
           notes: [carNotice, offCampusNotice, entranceNotice, this.getRouteStatusMessage(mode)].filter(Boolean).join(' '),
           accessibilityNotice:
             mode === 'wheelchair'
@@ -1910,23 +2403,131 @@ export class RoutingService implements IRoutingService {
           roadClosureNotice: closureNotice,
           isFallbackOrigin,
         };
+
+        return { plan, edges: pathResult.edges };
+      }
+      return null;
+    };
+
+    const collected: Array<{
+      plan: RoutePlan;
+      edges: CampusGraphEdge[];
+      pair: { startCand: { node: CampusGraphNode; snap: typeof snappedOrigin }; destCand: { node: CampusGraphNode; snap: typeof snappedDest } };
+    }> = [];
+
+    const acceptCandidate = (
+      res: { plan: RoutePlan; edges: CampusGraphEdge[] } | null,
+      pair: { startCand: { node: CampusGraphNode; snap: typeof snappedOrigin }; destCand: { node: CampusGraphNode; snap: typeof snappedDest } }
+    ): boolean => {
+      if (!res || res.plan.status !== 'available') return false;
+      if (collected.some((existing) => !this.areRoutesGenuinelyDistinct(existing.plan, res.plan))) {
+        return false;
+      }
+      collected.push({ ...res, pair });
+      return true;
+    };
+
+    const maxPairAttempts = Math.min(10, candidatePairs.length);
+    for (let pairIdx = 0; pairIdx < maxPairAttempts; pairIdx++) {
+      const pair = candidatePairs[pairIdx];
+      const primaryRes = compileCandidate(pair.startCand, pair.destCand);
+      if (primaryRes) {
+        acceptCandidate(primaryRes, pair);
+        break;
       }
     }
 
+    // Discover genuinely distinct parallel campus corridors (never fabricated)
+    if (collected.length > 0 && maxOptions > 1 && mode !== 'wheelchair') {
+      const seed = collected[0];
+
+      // Pass 1: Penalize all edges of discovered routes across top snap-point pairs
+      for (let round = 0; round < 2 && collected.length < maxOptions; round++) {
+        const penalized = new Set<string>();
+        for (const item of collected) {
+          for (const e of item.edges) {
+            penalized.add(e.id);
+            penalized.add(e.id.replace(/_(fwd|rev)$/, ''));
+          }
+        }
+        const pairLimit = Math.min(5, candidatePairs.length);
+        for (let pairIdx = 0; pairIdx < pairLimit && collected.length < maxOptions; pairIdx++) {
+          const pair = candidatePairs[pairIdx];
+          const alt = compileCandidate(pair.startCand, pair.destCand, penalized);
+          acceptCandidate(alt, pair);
+        }
+      }
+
+      // Pass 2: Exclude individual interior corridor edges so nearby parallel streets emerge even when costs exceed 2.5x
+      if (collected.length < maxOptions && seed.edges.length >= 2) {
+        const testedBaseEdges = new Set<string>();
+        const interiorEdges =
+          seed.edges.length >= 3
+            ? seed.edges.slice(0, seed.edges.length - 1)
+            : seed.edges;
+        const step = Math.max(1, Math.floor(interiorEdges.length / 8));
+        const pairPool = candidatePairs.slice(0, Math.min(4, candidatePairs.length));
+
+        for (let idx = 0; idx < interiorEdges.length && collected.length < maxOptions; idx += step) {
+          const edge = interiorEdges[idx];
+          const baseId = edge.id.replace(/_(fwd|rev)$/, '');
+          if (testedBaseEdges.has(baseId)) continue;
+          testedBaseEdges.add(baseId);
+
+          const penalized = new Set<string>();
+          for (const item of collected) {
+            for (const e of item.edges) {
+              penalized.add(e.id);
+              penalized.add(e.id.replace(/_(fwd|rev)$/, ''));
+            }
+          }
+          const excluded = new Set<string>([edge.id, baseId]);
+          for (const pair of pairPool) {
+            if (collected.length >= maxOptions) break;
+            const alt = compileCandidate(pair.startCand, pair.destCand, penalized, excluded);
+            acceptCandidate(alt, pair);
+          }
+        }
+      }
+
+      // Pass 3: Try distinct snap-point pairs directly with mild exclusion of the seed's core middle edge
+      if (collected.length < maxOptions && candidatePairs.length > 1) {
+        const midEdge = seed.edges[Math.floor(seed.edges.length / 2)];
+        const midExcluded = midEdge
+          ? new Set<string>([midEdge.id, midEdge.id.replace(/_(fwd|rev)$/, '')])
+          : undefined;
+        for (let pairIdx = 1; pairIdx < Math.min(8, candidatePairs.length) && collected.length < maxOptions; pairIdx++) {
+          const pair = candidatePairs[pairIdx];
+          const alt = compileCandidate(pair.startCand, pair.destCand, undefined, midExcluded);
+          acceptCandidate(alt, pair);
+        }
+      }
+    }
+
+    if (collected.length > 0) {
+      collected.sort((a, b) => a.plan.distanceMeters - b.plan.distanceMeters);
+      return collected.slice(0, maxOptions).map((c, idx) => ({
+        ...c.plan,
+        id: c.plan.id || `route_opt_${idx}`,
+      }));
+    }
+
     if (foundAnyConnectedPath && lastCollisionName) {
-      return {
-        origin: effectiveOrigin,
-        destination,
-        mode,
-        status: 'unavailable',
-        errorCode: 'BUILDING_COLLISION',
-        distanceMeters: 0,
-        estimatedTimeMinutes: 0,
-        pathCoordinates: [],
-        instructions: [],
-        isVerifiedRoute: false,
-        unreachableReason: `Accurate route unavailable: Path crosses building footprint (${lastCollisionName}). Physical survey required to establish safe perimeter bypass.`,
-      };
+      return [
+        {
+          origin: effectiveOrigin,
+          destination,
+          mode,
+          status: 'unavailable',
+          errorCode: 'BUILDING_COLLISION',
+          distanceMeters: 0,
+          estimatedTimeMinutes: 0,
+          pathCoordinates: [],
+          instructions: [],
+          isVerifiedRoute: false,
+          unreachableReason: `Accurate route unavailable: Path crosses building footprint (${lastCollisionName}). Physical survey required to establish safe perimeter bypass.`,
+        },
+      ];
     }
 
     let failureReason = `Verified route unavailable: No permitted ${mode} pathway connects these two campus points on the verified network.`;
@@ -1936,23 +2537,25 @@ export class RoutingService implements IRoutingService {
         .join(', ')}.`;
     }
 
-    return {
-      origin: effectiveOrigin,
-      destination,
-      mode,
-      status: 'unavailable',
-      errorCode: activeClosures.length > 0 ? 'ROAD_CLOSURE' : 'NO_PERMITTED_PATHWAY',
-      distanceMeters: 0,
-      estimatedTimeMinutes: 0,
-      pathCoordinates: [],
-      instructions: [],
-      isVerifiedRoute: false,
-      unreachableReason: failureReason,
-      roadClosureNotice:
-        activeClosures.length > 0
-          ? `Campus pathway closed: ${activeClosures.map((c) => c.segmentDescription).join(', ')}`
-          : undefined,
-    };
+    return [
+      {
+        origin: effectiveOrigin,
+        destination,
+        mode,
+        status: 'unavailable',
+        errorCode: activeClosures.length > 0 ? 'ROAD_CLOSURE' : 'NO_PERMITTED_PATHWAY',
+        distanceMeters: 0,
+        estimatedTimeMinutes: 0,
+        pathCoordinates: [],
+        instructions: [],
+        isVerifiedRoute: false,
+        unreachableReason: failureReason,
+        roadClosureNotice:
+          activeClosures.length > 0
+            ? `Campus pathway closed: ${activeClosures.map((c) => c.segmentDescription).join(', ')}`
+            : undefined,
+      },
+    ];
   }
 
   public getRouteStatusMessage(mode: NavigationMode): string {

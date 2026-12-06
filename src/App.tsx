@@ -68,6 +68,13 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   const [isNorthUp, setIsNorthUp] = useState<boolean>(false);
   const [hasArrived, setHasArrived] = useState<boolean>(false);
   const [activeRoute, setActiveRoute] = useState<RoutePlan | null>(null);
+  const [routeOptions, setRouteOptions] = useState<RoutePlan[]>([]);
+  const [selectedRouteIndex, setSelectedRouteIndex] = useState<number>(0);
+  const preferredCorridorRef = useRef<{
+    destinationId: string;
+    corridorLabel?: string;
+    viaLandmarks?: string[];
+  } | null>(null);
   const [currentInstructionIndex, setCurrentInstructionIndex] = useState<number>(0);
   const [isStepsModalOpen, setIsStepsModalOpen] = useState<boolean>(false);
   const [isJourneyStepsExpanded, setIsJourneyStepsExpanded] = useState<boolean>(() =>
@@ -370,6 +377,49 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
 
   const activeRoutingEngine: 'valhalla' | 'google' = mapMode === 'google' ? 'google' : 'valhalla';
 
+  const pickPreferredRouteIndex = useCallback(
+    (
+      candidates: RoutePlan[],
+      destId: string,
+      pref: { destinationId: string; corridorLabel?: string; viaLandmarks?: string[] } | null
+    ): { index: number; matchedPreferred: boolean } => {
+      if (!pref || pref.destinationId !== destId || candidates.length === 0) {
+        return { index: 0, matchedPreferred: true };
+      }
+      if (pref.corridorLabel) {
+        const exactIdx = candidates.findIndex(
+          (c) => c.status === 'available' && c.corridorLabel === pref.corridorLabel
+        );
+        if (exactIdx >= 0) return { index: exactIdx, matchedPreferred: true };
+      }
+      if (pref.viaLandmarks && pref.viaLandmarks.length > 0) {
+        const landmarkIdx = candidates.findIndex(
+          (c) =>
+            c.status === 'available' &&
+            Boolean(c.viaLandmarks?.some((lm) => pref.viaLandmarks!.includes(lm)))
+        );
+        if (landmarkIdx >= 0) return { index: landmarkIdx, matchedPreferred: true };
+      }
+      return { index: 0, matchedPreferred: false };
+    },
+    []
+  );
+
+  const handleSelectRouteOption = useCallback(
+    (index: number) => {
+      const next = routeOptions[index];
+      if (!next || next.status !== 'available' || next.pathCoordinates.length < 2) return;
+      setSelectedRouteIndex(index);
+      setActiveRoute(next);
+      preferredCorridorRef.current = {
+        destinationId: next.destination.id,
+        corridorLabel: next.corridorLabel,
+        viaLandmarks: next.viaLandmarks,
+      };
+    },
+    [routeOptions]
+  );
+
   const requestPreviewRoute = useCallback(
     async (
       origin: { lat: number; lng: number } | null,
@@ -386,8 +436,10 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       setRouteSearchPhase('searching');
 
       try {
-        const plan = await routingService.calculateRoute(origin, dest, mode, engine, {
+        const optionsResult = await routingService.calculateRouteOptions(origin, dest, mode, engine, {
           signal: controller.signal,
+          landmarks: campusLocations,
+          maxOptions: 3,
           onPhaseChange: (phase) => {
             if (reqId === previewRequestSeqRef.current) {
               setRouteSearchPhase(phase);
@@ -395,12 +447,24 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           },
         });
 
+        const plan = optionsResult.primaryRoute;
         if (reqId !== previewRequestSeqRef.current || plan.errorCode === 'REQUEST_CANCELLED') {
           return;
         }
 
-        if (plan.status === 'available') {
-          setActiveRoute(plan);
+        if (plan.status === 'available' && optionsResult.routes.length > 0) {
+          const availableRoutes = optionsResult.routes.filter(
+            (r) => r.status === 'available' && r.pathCoordinates.length >= 2
+          );
+          const { index: chosenIdx } = pickPreferredRouteIndex(
+            availableRoutes,
+            dest.id,
+            preferredCorridorRef.current
+          );
+          const chosenRoute = availableRoutes[chosenIdx] || plan;
+          setRouteOptions(availableRoutes);
+          setSelectedRouteIndex(chosenIdx);
+          setActiveRoute(chosenRoute);
         } else {
           // Preserve a previously valid route for the same destination & mode instead of flashing Route Unavailable
           setActiveRoute((prev) => {
@@ -409,7 +473,12 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
               prev.destination.id === dest.id &&
               prev.mode === mode &&
               prev.pathCoordinates.length >= 2;
-            return hasSameValidRoute ? prev : plan;
+            if (!hasSameValidRoute) {
+              setRouteOptions([]);
+              setSelectedRouteIndex(0);
+              return plan;
+            }
+            return prev;
           });
           showToast(
             plan.unreachableReason || 'No connected route found for this travel mode.',
@@ -428,7 +497,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         }
       }
     },
-    [activeRoutingEngine, showToast]
+    [activeRoutingEngine, campusLocations, pickPreferredRouteIndex, showToast]
   );
 
   // Handle 2D / 3D / Google Map Mode Transition
@@ -464,6 +533,13 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       previewAbortRef.current?.abort();
       rerouteAbortRef.current?.abort();
       offRouteStrikeCountRef.current = 0;
+      preferredCorridorRef.current = {
+        destinationId: plan.destination.id,
+        corridorLabel: plan.corridorLabel,
+        viaLandmarks: plan.viaLandmarks,
+      };
+      setRouteOptions([plan]);
+      setSelectedRouteIndex(0);
       setActiveRoute(plan);
       setCurrentInstructionIndex(0);
       setIsJourneyStepsExpanded(typeof window !== 'undefined' ? window.innerWidth >= 640 : true);
@@ -510,6 +586,9 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     setIsNavigatingToFriend(false);
     setHasArrived(false);
     setActiveRoute(null);
+    setRouteOptions([]);
+    setSelectedRouteIndex(0);
+    preferredCorridorRef.current = null;
     setIsStepsModalOpen(false);
     setIsJourneyStepsExpanded(typeof window !== 'undefined' ? window.innerWidth >= 640 : true);
     setRerouteStatus('idle');
@@ -534,11 +613,17 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       setIsNavigating(false);
 
       // Clear old preview route only when switching to a different destination/mode
-      setActiveRoute((prev) =>
-        prev?.status === 'available' && prev.destination.id === dest.id && prev.mode === mode
-          ? prev
-          : null
-      );
+      setActiveRoute((prev) => {
+        if (prev?.status === 'available' && prev.destination.id === dest.id && prev.mode === mode) {
+          return prev;
+        }
+        setRouteOptions([]);
+        setSelectedRouteIndex(0);
+        if (prev?.destination.id !== dest.id) {
+          preferredCorridorRef.current = null;
+        }
+        return null;
+      });
 
       if (!userCoords && (geoStatus === 'idle' || geoStatus === 'prompt')) {
         startTracking();
@@ -556,11 +641,15 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       setSelectedNavMode(newMode);
       if (!previewDestination) return;
 
-      setActiveRoute((prev) =>
-        prev?.status === 'available' && prev.destination.id === previewDestination.id && prev.mode === newMode
-          ? prev
-          : null
-      );
+      // Clear old preview route options when switching mode
+      setActiveRoute((prev) => {
+        if (prev?.status === 'available' && prev.destination.id === previewDestination.id && prev.mode === newMode) {
+          return prev;
+        }
+        setRouteOptions([]);
+        setSelectedRouteIndex(0);
+        return null;
+      });
 
       await requestPreviewRoute(userCoords, previewDestination, newMode, activeRoutingEngine);
     },
@@ -593,6 +682,9 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     setIsPreviewing(false);
     setPreviewDestination(null);
     setActiveRoute(null);
+    setRouteOptions([]);
+    setSelectedRouteIndex(0);
+    preferredCorridorRef.current = null;
     setIsPreviewLoading(false);
     setRouteSearchPhase('idle');
   }, []);
@@ -738,27 +830,63 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       const reqId = ++rerouteRequestSeqRef.current;
 
       routingService
-        .calculateRoute(userCoord, activeRoute.destination, activeRoute.mode, activeRoutingEngine, {
+        .calculateRouteOptions(userCoord, activeRoute.destination, activeRoute.mode, activeRoutingEngine, {
           signal: controller.signal,
+          landmarks: campusLocations,
+          maxOptions: 3,
         })
-        .then((newPlan) => {
+        .then((optionsResult) => {
+          const primaryPlan = optionsResult.primaryRoute;
           if (
             reqId !== rerouteRequestSeqRef.current ||
             !isNavigatingRef.current ||
-            newPlan.errorCode === 'REQUEST_CANCELLED'
+            primaryPlan.errorCode === 'REQUEST_CANCELLED'
           ) {
             return;
           }
-          if (newPlan.status === 'available' && newPlan.pathCoordinates.length >= 2) {
-            setActiveRoute(newPlan);
-            if (newPlan.isAlreadyAtDestination) {
+          const available = optionsResult.routes.filter(
+            (r) => r.status === 'available' && r.pathCoordinates.length >= 2
+          );
+          if (available.length > 0) {
+            const { index: chosenIdx, matchedPreferred } = pickPreferredRouteIndex(
+              available,
+              activeRoute.destination.id,
+              preferredCorridorRef.current
+            );
+            const chosenPlan = available[chosenIdx] || primaryPlan;
+            setRouteOptions([chosenPlan]);
+            setSelectedRouteIndex(0);
+            setActiveRoute(chosenPlan);
+            preferredCorridorRef.current = {
+              destinationId: chosenPlan.destination.id,
+              corridorLabel: chosenPlan.corridorLabel,
+              viaLandmarks: chosenPlan.viaLandmarks,
+            };
+            if (chosenPlan.isAlreadyAtDestination) {
               setHasArrived(true);
             }
-            showToast('Route updated to your live GPS position', 'info');
+            showToast(
+              matchedPreferred
+                ? 'Route updated to your live GPS position'
+                : `Selected corridor unavailable from your position; switched to ${
+                    chosenPlan.corridorLabel || 'nearest verified path'
+                  }`,
+              'info'
+            );
           }
         });
     }
-  }, [position, activeRoute?.isFallbackOrigin, activeRoute?.destination, activeRoute?.mode, isNavigating, activeRoutingEngine, showToast]);
+  }, [
+    position,
+    activeRoute?.isFallbackOrigin,
+    activeRoute?.destination,
+    activeRoute?.mode,
+    isNavigating,
+    activeRoutingEngine,
+    campusLocations,
+    pickPreferredRouteIndex,
+    showToast,
+  ]);
 
   // Off-route dynamic recalculation with GPS noise hysteresis & stale-request cancellation
   const lastRecalculationTime = useRef<number>(0);
@@ -783,15 +911,18 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       }
 
       routingService
-        .calculateRoute(userCoord, currentRoute.destination, currentRoute.mode, activeRoutingEngine, {
+        .calculateRouteOptions(userCoord, currentRoute.destination, currentRoute.mode, activeRoutingEngine, {
           signal: controller.signal,
+          landmarks: campusLocations,
+          maxOptions: 3,
           onPhaseChange: (phase) => {
             if (reqId === rerouteRequestSeqRef.current && isNavigatingRef.current) {
               setRerouteSearchPhase(phase);
             }
           },
         })
-        .then((newPlan) => {
+        .then((optionsResult) => {
+          const newPlan = optionsResult.primaryRoute;
           if (
             reqId !== rerouteRequestSeqRef.current ||
             !isNavigatingRef.current ||
@@ -799,13 +930,36 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           ) {
             return;
           }
-          if (newPlan.status === 'available' && newPlan.pathCoordinates.length >= 2) {
+          const available = optionsResult.routes.filter(
+            (r) => r.status === 'available' && r.pathCoordinates.length >= 2
+          );
+          if (available.length > 0) {
+            const { index: chosenIdx, matchedPreferred } = pickPreferredRouteIndex(
+              available,
+              currentRoute.destination.id,
+              preferredCorridorRef.current
+            );
+            const chosenPlan = available[chosenIdx] || newPlan;
             offRouteStrikeCountRef.current = 0;
-            setActiveRoute(newPlan);
+            setRouteOptions([chosenPlan]);
+            setSelectedRouteIndex(0);
+            setActiveRoute(chosenPlan);
+            preferredCorridorRef.current = {
+              destinationId: chosenPlan.destination.id,
+              corridorLabel: chosenPlan.corridorLabel,
+              viaLandmarks: chosenPlan.viaLandmarks,
+            };
             setCurrentInstructionIndex(0);
             setRerouteStatus('idle');
             setRerouteErrorMessage(null);
-            showToast('Route updated from your location', 'success');
+            showToast(
+              matchedPreferred
+                ? 'Route updated from your location'
+                : `Selected corridor unavailable here; rerouted via ${
+                    chosenPlan.corridorLabel || 'verified pathway'
+                  }`,
+              'success'
+            );
           } else {
             // Preserve the previous valid route on failure; notify user clearly and offer Retry
             const failMsg =
@@ -1047,6 +1201,9 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           heading={heading}
           selectedCategory={selectedCategory}
           activeRoute={activeRoute}
+          routeOptions={routeOptions}
+          selectedRouteIndex={selectedRouteIndex}
+          onSelectRouteOption={handleSelectRouteOption}
           isNavigating={isNavigating}
           isFollowing={isFollowing}
           onSetIsFollowing={setIsFollowing}
@@ -1088,6 +1245,9 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           onRequestOrientationPermission={requestOrientationPermission}
           selectedCategory={selectedCategory}
           activeRoute={activeRoute}
+          routeOptions={routeOptions}
+          selectedRouteIndex={selectedRouteIndex}
+          onSelectRouteOption={handleSelectRouteOption}
           isNavigating={isNavigating}
           isPreviewing={isPreviewing}
           isNorthUp={isNorthUp}
@@ -1214,6 +1374,9 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         <DirectionsPreviewCard
           destination={previewDestination}
           routePlan={activeRoute}
+          routeOptions={routeOptions}
+          selectedRouteIndex={selectedRouteIndex}
+          onSelectRouteOption={handleSelectRouteOption}
           isLoading={isPreviewLoading}
           searchPhase={routeSearchPhase}
           selectedMode={selectedNavMode}
