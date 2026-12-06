@@ -5,6 +5,7 @@ export interface CampusBuildingSeed {
   blockNumber?: string;
   lat: number;
   lng: number;
+  osmId?: string;
   name?: string;
   shortName?: string;
   category?: LocationCategory;
@@ -31,6 +32,7 @@ function createCampusBuildingLocation(seed: CampusBuildingSeed): CampusLocation 
     shortName,
     category,
     ...(seed.blockNumber ? { blockNumber: seed.blockNumber } : {}),
+    ...(seed.osmId ? { osmId: seed.osmId } : {}),
     coordinates: { lat: seed.lat, lng: seed.lng },
     verificationStatus: 'user_confirmed_candidate',
     isVerified: true,
@@ -172,6 +174,75 @@ export const CUSTOM_CAMPUS_BUILDING_SEEDS: CampusBuildingSeed[] = [
     lng: 75.7033418933945,
     description: 'Robo Park LPU landmark featuring a friendly metallic silver 3D retro-futuristic robot sculpture.',
     extraTags: ['robo park', 'robo park lpu', 'robot', 'robot park', 'sculpture', 'statue', 'landmark'],
+  },
+  {
+    id: 'campus-block-41',
+    blockNumber: '41',
+    name: 'Lovely Bake Studio (Block 41)',
+    shortName: 'Block 41 · Lovely Bake Studio',
+    category: 'commercial',
+    lat: 31.25168102360742,
+    lng: 75.70196297547957,
+    osmId: '422437895',
+    description: 'Lovely Bake Studio located in Block 41, anchored at exact user-supplied geographic coordinates (OSM Way 422437895).',
+    extraTags: [
+      'lovely bake studio',
+      'bake studio',
+      'lovely bake',
+      'bakery',
+      'tea',
+      'coffee',
+      'cafe',
+      'snacks',
+      'block 41',
+      'building 41',
+      'b41',
+      '41',
+    ],
+  },
+  {
+    id: 'campus-block-42',
+    blockNumber: '42',
+    lat: 31.251856135071645,
+    lng: 75.7016614147876,
+    osmId: '422437896',
+  },
+  {
+    id: 'campus-block-43',
+    blockNumber: '43',
+    lat: 31.251823707047226,
+    lng: 75.70129726602748,
+    osmId: '422437897',
+  },
+  {
+    id: 'campus-block-44',
+    blockNumber: '44',
+    lat: 31.251792900413708,
+    lng: 75.70103553410615,
+    osmId: '422437897',
+  },
+  {
+    id: 'campus-food-court',
+    name: 'Food Court',
+    shortName: 'Food Court',
+    category: 'cafeteria',
+    lat: 31.25227786434516,
+    lng: 75.70180263651596,
+    osmId: '1550425052',
+    description: 'Food Court campus dining plaza anchored at exact user-supplied geographic coordinates (OSM Way 1550425052).',
+    extraTags: [
+      'food court',
+      'foodcourt',
+      'food',
+      'burger',
+      'burgers',
+      'dining',
+      'cafeteria',
+      'canteen',
+      'lunch',
+      'dinner',
+      'snacks',
+    ],
   },
 ];
 

@@ -683,9 +683,21 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
       const osmId = props.osmId;
       const currentLocs = locationsRef.current;
 
-      const match = currentLocs.find(
+      const osmMatches = currentLocs.filter(
         (l) => l.id === buildingId || (osmId && (l.id === `osm-bld-${osmId}` || (l as any).osmId === osmId))
       );
+      const match = osmMatches.sort((a, b) => {
+        const prioA = a.verificationStatus === 'user_confirmed_candidate' ? 0 : 1;
+        const prioB = b.verificationStatus === 'user_confirmed_candidate' ? 0 : 1;
+        if (prioA !== prioB) return prioA - prioB;
+        const dA = a.coordinates
+          ? Math.hypot(a.coordinates.lat - e.lngLat.lat, a.coordinates.lng - e.lngLat.lng)
+          : 999;
+        const dB = b.coordinates
+          ? Math.hypot(b.coordinates.lat - e.lngLat.lat, b.coordinates.lng - e.lngLat.lng)
+          : 999;
+        return dA - dB;
+      })[0];
       if (match) {
         onSelectLocationRef.current(match);
         return;
@@ -774,8 +786,22 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
 
       const feature = e.features[0];
       const featureId = feature.id ?? feature.properties?.id;
-      const match = locationsRef.current.find((l) => l.id === feature.properties?.id);
-      const isManual = Boolean(match && isManuallyRegisteredLabelLocation(match));
+      const osmId = feature.properties?.osmId;
+      const manualMatches = locationsRef.current.filter(
+        (l) =>
+          isManuallyRegisteredLabelLocation(l) &&
+          (l.id === feature.properties?.id || (osmId && l.osmId === osmId))
+      );
+      const match = manualMatches.sort((a, b) => {
+        const dA = a.coordinates
+          ? Math.hypot(a.coordinates.lat - e.lngLat.lat, a.coordinates.lng - e.lngLat.lng)
+          : 999;
+        const dB = b.coordinates
+          ? Math.hypot(b.coordinates.lat - e.lngLat.lat, b.coordinates.lng - e.lngLat.lng)
+          : 999;
+        return dA - dB;
+      })[0];
+      const isManual = Boolean(match);
       const name = isManual ? match?.shortName || match?.name || null : null;
 
       map.getCanvas().style.cursor = 'pointer';
@@ -898,6 +924,10 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
           ${
             loc.id === 'lpu-helipad'
               ? '<span class="w-3.5 h-3.5 rounded-full bg-sky-600 text-white text-[9px] font-bold flex items-center justify-center">H</span>'
+              : loc.id === 'campus-block-41'
+              ? '<span class="text-xs leading-none" aria-hidden="true">🍵</span>'
+              : loc.id === 'campus-food-court'
+              ? '<span class="text-xs leading-none" aria-hidden="true">🍔</span>'
               : isRoboPark
               ? '<svg class="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="13" rx="4" fill="#e2e8f0"/><rect x="6.5" y="8" width="11" height="5" rx="2" fill="#0f172a"/><circle cx="9.6" cy="10.5" r="1.2" fill="#7dd3fc"/><circle cx="14.4" cy="10.5" r="1.2" fill="#7dd3fc"/></svg>'
               : `<span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-blue-400' : 'bg-slate-500'}"></span>`

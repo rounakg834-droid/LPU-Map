@@ -45,23 +45,33 @@ const EXPECTED = [
   { id: 'unipolish', searchKey: 'UniPolish', shortName: 'UniPolish', name: 'UniPolish', lat: 31.255128377911127, lng: 75.70476591179803 },
   { id: 'lpu-helipad', searchKey: 'helipad', shortName: 'LPU Helipad', name: 'LPU Helipad', lat: 31.25437770564058, lng: 75.70302563231436 },
   { id: 'robo-park', searchKey: 'Robo Park', shortName: 'Robo Park LPU', name: 'Robo Park LPU', lat: 31.253498454713018, lng: 75.7033418933945 },
+  { id: 'campus-block-41', searchKey: 'Lovely Bake Studio', blockNumber: '41', shortName: 'Block 41 · Lovely Bake Studio', name: 'Lovely Bake Studio (Block 41)', osmId: '422437895', lat: 31.25168102360742, lng: 75.70196297547957 },
+  { id: 'campus-block-42', searchKey: 'Block 42', blockNumber: '42', shortName: 'Block 42', osmId: '422437896', lat: 31.251856135071645, lng: 75.7016614147876 },
+  { id: 'campus-block-43', searchKey: 'Block 43', blockNumber: '43', shortName: 'Block 43', osmId: '422437897', lat: 31.251823707047226, lng: 75.70129726602748 },
+  { id: 'campus-block-44', searchKey: 'Block 44', blockNumber: '44', shortName: 'Block 44', osmId: '422437897', lat: 31.251792900413708, lng: 75.70103553410615 },
+  { id: 'campus-food-court', searchKey: 'Food Court', shortName: 'Food Court', name: 'Food Court', osmId: '1550425052', lat: 31.25227786434516, lng: 75.70180263651596 },
 ];
 
-function run() {
-  console.log('Running Custom Campus Buildings (Blocks 55..57, BH5, BH6, Blocks 25..29, Admission Block, UniPolish, LPU Helipad, Robo Park LPU) Verification...');
+async function run() {
+  console.log('Running Custom Campus Buildings (Blocks 55..57, BH5, BH6, Blocks 25..29, Admission Block, UniPolish, LPU Helipad, Robo Park LPU, Blocks 41..44, Food Court) Verification...');
 
-  const { CUSTOM_CAMPUS_BUILDINGS } = loadTranspiledCommonJs('src/data/customCampusBuildings.ts');
+  global.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+
+  const { CUSTOM_CAMPUS_BUILDINGS, getManualLabeledLocations } = loadTranspiledCommonJs('src/data/customCampusBuildings.ts');
   const { CAMPUS_LOCATIONS } = loadTranspiledCommonJs('src/data/locations.ts', {
     './customCampusBuildings': { CUSTOM_CAMPUS_BUILDINGS },
   });
 
-  assert.equal(CUSTOM_CAMPUS_BUILDINGS.length, 16);
+  assert.equal(CUSTOM_CAMPUS_BUILDINGS.length, 21);
 
   for (const exp of EXPECTED) {
     const record = CAMPUS_LOCATIONS.find((l) => l.id === exp.id);
     assert.ok(record, `${exp.id} must be registered in CAMPUS_LOCATIONS`);
     if (exp.blockNumber) {
       assert.equal(record.blockNumber, exp.blockNumber);
+    }
+    if (exp.osmId) {
+      assert.equal(record.osmId, exp.osmId, `OSM footprint association for ${exp.id}`);
     }
     assert.equal(record.shortName, exp.shortName);
     if (exp.name) {
@@ -71,6 +81,19 @@ function run() {
     assert.equal(record.coordinates.lng, exp.lng, `Exact longitude for ${exp.id}`);
     assert.equal(record.isVerified, true);
     assert.ok(record.coordinates.lat >= 31.2460 && record.coordinates.lng >= 75.6940, `${exp.id} inside campus bounds`);
+  }
+
+  // Legacy building-41 coordinates preserved & no duplicate floating markers
+  const legacyB41 = CAMPUS_LOCATIONS.find((l) => l.id === 'building-41');
+  assert.ok(legacyB41, 'Legacy building-41 preserved');
+  assert.equal(legacyB41.entranceCoordinates.lat, 31.251697);
+  assert.equal(legacyB41.entranceCoordinates.lng, 75.701877);
+
+  const manualLabels = getManualLabeledLocations(CAMPUS_LOCATIONS);
+  const manualIds = manualLabels.map((l) => l.id);
+  assert.equal(new Set(manualIds).size, manualIds.length, 'No duplicate floating markers allowed');
+  for (const newId of ['campus-block-41', 'campus-block-42', 'campus-block-43', 'campus-block-44', 'campus-food-court']) {
+    assert.ok(manualIds.includes(newId), `${newId} must be included in 2D/3D map labels`);
   }
 
   // Existing records must remain untouched
@@ -119,10 +142,65 @@ function run() {
     assert.equal(byKey[0]?.id, exp.id, `Search "${exp.searchKey}" should rank ${exp.id} first`);
   }
 
+  for (const aliasCheck of [
+    ['Block 41', 'campus-block-41'],
+    ['tea', 'campus-block-41'],
+    ['burger', 'campus-food-court'],
+    ['42', 'campus-block-42'],
+    ['43', 'campus-block-43'],
+    ['44', 'campus-block-44'],
+  ]) {
+    const res = searchService.search(aliasCheck[0]);
+    assert.ok(
+      res.some((r) => r.id === aliasCheck[1]),
+      `Search alias "${aliasCheck[0]}" should include ${aliasCheck[1]}`
+    );
+  }
+
+  // Verify pedestrian routing reaches all 5 new locations safely along verified paths
+  const { NAVIGATION_MODES } = loadTranspiledCommonJs('src/types/navigation.ts');
+  const { CAMPUS_ROAD_NETWORK } = loadTranspiledCommonJs('src/data/campusRoadNetwork.ts', {
+    './campusRoadNetwork.json': JSON.parse(fs.readFileSync(path.join(ROOT, 'src/data/campusRoadNetwork.json'), 'utf8')),
+  });
+  const { roadNetworkService } = loadTranspiledCommonJs('src/services/roadNetworkService.ts', {
+    '../data/campusRoadNetwork': { CAMPUS_ROAD_NETWORK },
+    './authService': { authService: { getSession: () => null } },
+  });
+  const { routeQualityService } = loadTranspiledCommonJs('src/services/routeQualityService.ts', {
+    './roadNetworkService': { roadNetworkService },
+  });
+  const { routingService } = loadTranspiledCommonJs('src/services/routingService.ts', {
+    '../types/navigation': { NAVIGATION_MODES },
+    '../data/campusRoadNetwork': { CAMPUS_ROAD_NETWORK },
+    '../data/locations': { CAMPUS_LOCATIONS },
+    './roadNetworkService': { roadNetworkService },
+    './roadClosureService': { roadClosureService: { getActiveClosures: () => [] } },
+    './routeQualityService': { routeQualityService },
+    './googleMapsService': { googleMapsService: { getConfig: () => ({ hasApiKey: false }) } },
+    './geoapifyService': { geoapifyService: {} },
+    './valhallaService': { valhallaService: {} },
+  });
+
+  for (const destId of ['campus-block-41', 'campus-block-42', 'campus-block-43', 'campus-block-44', 'campus-food-court']) {
+    const dest = CAMPUS_LOCATIONS.find((l) => l.id === destId);
+    const routeRes = await routingService.calculateRouteOptions(
+      { lat: 31.2528, lng: 75.7024 },
+      dest,
+      'walking',
+      'campus_graph',
+      { maxOptions: 3, landmarks: CAMPUS_LOCATIONS }
+    );
+    assert.equal(routeRes.primaryRoute.status, 'available', `${destId} must resolve a valid walking route`);
+    assert.equal(routeQualityService.validateRouteGeometry(routeRes.primaryRoute).isValid, true, `${destId} route must stay collision-free`);
+  }
+
   // Verify 2D and 3D Map rendering integration
   const campusMapSrc = fs.readFileSync(path.join(ROOT, 'src/components/map/CampusMap.tsx'), 'utf8');
   const campus3dSrc = fs.readFileSync(path.join(ROOT, 'src/components/map/Campus3DMap.tsx'), 'utf8');
   const toggleSrc = fs.readFileSync(path.join(ROOT, 'src/components/map/MapModeToggle.tsx'), 'utf8');
+
+  assert.ok(campusMapSrc.includes('🍵') && campusMapSrc.includes('🍔'), 'CampusMap.tsx must show tea cup and burger icons');
+  assert.ok(campus3dSrc.includes('🍵') && campus3dSrc.includes('🍔'), 'Campus3DMap.tsx must show tea cup and burger icons');
 
   assert.ok(
     campusMapSrc.includes('CUSTOM_CAMPUS_BUILDINGS'),
@@ -144,4 +222,7 @@ function run() {
   console.log('ALL CUSTOM CAMPUS BUILDINGS TESTS PASSED');
 }
 
-run();
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
