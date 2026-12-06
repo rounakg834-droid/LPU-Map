@@ -23,7 +23,11 @@ import {
 } from 'lucide-react';
 import { LPU_CAMPUS_CENTER, LPU_CAMPUS_BOUNDS } from '../../data/campusBounds';
 import { CAMPUS_3D_FOOTPRINTS, Campus3DFeature } from '../../data/campus3DFootprints';
-import { CUSTOM_CAMPUS_BUILDINGS } from '../../data/customCampusBuildings';
+import {
+  CUSTOM_CAMPUS_BUILDINGS,
+  getManualLabeledLocations,
+  isManuallyRegisteredLabelLocation,
+} from '../../data/customCampusBuildings';
 import { campusRouteGraph } from '../../data/campusRouteGraph';
 import { osmBuildingsService } from '../../services/osmBuildingsService';
 import { getWebGLStatus } from '../../utils/webglSupport';
@@ -74,17 +78,6 @@ const FALLBACK_RASTER_STYLE_3D: maplibregl.StyleSpecification = {
 };
 
 const CUSTOM_BUILDING_IDS = new Set(CUSTOM_CAMPUS_BUILDINGS.map((b) => b.id));
-const PRIORITY_ANCHOR_IDS = new Set([
-  'lpu-main-gate',
-  'central-library',
-  'unimall',
-  'unipolis',
-  'uni-health-center',
-  'sports-complex',
-  'block-34',
-  'baldevraj-mittal-auditorium',
-  'robo-park',
-]);
 
 /**
  * Deduplicates identical OSM building polygon rings inside CAMPUS_3D_FOOTPRINTS
@@ -313,12 +306,13 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         fallbackTimeoutId = null;
       }
 
-      // Remove base style's generic 3D extrusions & stray building-number labels so our curated 3D volumes never clash
+      // Hide all external basemap symbol/POI/OSM building names and generic extrusions so ONLY manually added building labels appear
       try {
         const currentStyle = map.getStyle();
         if (currentStyle?.layers) {
           for (const layer of currentStyle.layers) {
             if (
+              layer.type === 'symbol' ||
               layer.type === 'fill-extrusion' ||
               layer.id.toLowerCase().includes('building-3d') ||
               layer.id.toLowerCase().includes('housenumber')
@@ -688,24 +682,11 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
       const feature = e.features[0];
       const featureId = feature.id ?? feature.properties?.id;
       const match = locationsRef.current.find((l) => l.id === feature.properties?.id);
-      const name =
-        match?.shortName ||
-        match?.name ||
-        (feature.properties?.name ? String(feature.properties.name) : null);
+      const isManual = Boolean(match && isManuallyRegisteredLabelLocation(match));
+      const name = isManual ? match?.shortName || match?.name || null : null;
 
-      if (
-        !name ||
-        name.startsWith('Building 422') ||
-        name.startsWith('Building 1300') ||
-        name.startsWith('Building 425') ||
-        name.startsWith('osm_')
-      ) {
-        map.getCanvas().style.cursor = 'pointer';
-        setHoveredBuildingName(null);
-      } else {
-        map.getCanvas().style.cursor = 'pointer';
-        setHoveredBuildingName(name);
-      }
+      map.getCanvas().style.cursor = 'pointer';
+      setHoveredBuildingName(name);
 
       if (currentHoveredId !== featureId && featureId !== undefined) {
         if (currentHoveredId !== null) {
@@ -784,7 +765,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     };
   }, []);
 
-  // 2. Render Floating 3D Building Labels (Decluttered, Bucketed by Zoom Tier to prevent zoom-tick DOM churn)
+  // 2. Render Floating 3D Building Labels (Strictly Manually Added Custom Buildings Only)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || styleVersion === 0) return;
@@ -793,63 +774,23 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     buildingMarkersRef.current = [];
     roboMarkerRef.current = null;
 
-    // Exclude shared-complex Block 26/27 legacy floating labels while preserving all data/routing
-    const validLocations = locations.filter(
+    // Single source of truth: only display manually registered labels (exclude legacy shared Block 26/27 entries)
+    const manualLocations = getManualLabeledLocations(locations).filter(
       (loc) => loc.coordinates !== undefined && loc.id !== 'block-26' && loc.id !== 'block-27'
     );
 
-    const effectiveZoomForTier = zoomTier === 0 ? 14.5 : zoomTier === 1 ? 16.0 : 17.5;
-    const candidateLocations = validLocations.filter((loc) => {
+    const visibleLocations = manualLocations.filter((loc) => {
       if (selectedLocation?.id === loc.id) return true;
       if (activeRoute?.destination?.id === loc.id) return true;
-      if (loc.id === 'robo-park') return true;
-      if (zoomTier >= 2 && loc.id === 'block-25-28' && selectedCategory === 'all') return false;
-      if (selectedCategory !== 'all' && loc.category === selectedCategory) return true;
-      const requiredZoom = loc.minZoom || 16.6;
-      return effectiveZoomForTier >= requiredZoom;
+      if (selectedCategory !== 'all') return loc.category === selectedCategory;
+      return true;
     });
 
-    // Prioritize selected, Robo Park, custom buildings, and campus anchors before secondary labels
-    const priorityScore = (loc: CampusLocation): number => {
-      if (selectedLocation?.id === loc.id) return 100;
-      if (activeRoute?.destination?.id === loc.id) return 95;
-      if (loc.id === 'robo-park') return 90;
-      if (PRIORITY_ANCHOR_IDS.has(loc.id)) return 80;
-      if (CUSTOM_BUILDING_IDS.has(loc.id)) return 70;
-      return 50;
-    };
-
-    const sortedCandidates = [...candidateLocations].sort((a, b) => priorityScore(b) - priorityScore(a));
-    const placedCoords: Array<{ lat: number; lng: number }> = [];
-    const minSpacingMeters = zoomTier >= 2 ? 15 : zoomTier === 1 ? 24 : 36;
-
-    const approxDistMeters = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
-      const dLat = (a.lat - b.lat) * 111320;
-      const dLng = (a.lng - b.lng) * 111320 * Math.cos((a.lat * Math.PI) / 180);
-      return Math.hypot(dLat, dLng);
-    };
-
-    sortedCandidates.forEach((loc) => {
+    visibleLocations.forEach((loc) => {
       const isSelected = selectedLocation?.id === loc.id;
-      const isDest = activeRoute?.destination?.id === loc.id;
       const isRoboPark = loc.id === 'robo-park';
-      const matchedFeature = !CUSTOM_BUILDING_IDS.has(loc.id)
-        ? CAMPUS_3D_FOOTPRINTS.features.find((f) => f.properties.id === loc.id)
-        : undefined;
-      const markerCoords: [number, number] = matchedFeature
-        ? matchedFeature.properties.center
-        : [loc.coordinates!.lng, loc.coordinates!.lat];
-      const pt = { lat: markerCoords[1], lng: markerCoords[0] };
-
-      // Declutter nearby overlapping markers unless critical/selected
-      const forceShow = isSelected || isDest || isRoboPark || selectedCategory !== 'all';
-      if (!forceShow && placedCoords.some((p) => approxDistMeters(p, pt) < minSpacingMeters)) {
-        return;
-      }
-      placedCoords.push(pt);
-
-      const displayName =
-        loc.id === 'building-41' ? 'Boys Apartment (41)' : loc.shortName || loc.name;
+      const markerCoords: [number, number] = [loc.coordinates!.lng, loc.coordinates!.lat];
+      const displayName = loc.shortName || loc.name;
 
       const el = document.createElement('div');
       el.className = 'group pointer-events-auto cursor-pointer select-none';
@@ -891,13 +832,15 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
       buildingMarkersRef.current.push(marker);
     });
 
-    // 2b. Render Pedestrian Entrance Gate Marker cleanly for Selected / Active Route Destination only (avoids campus-wide clutter)
+    // 2b. Render Entrance Marker only for Manually Registered Locations when Selected / Active Route Destination
     entranceMarkersRef.current.forEach((m) => m.remove());
     entranceMarkersRef.current = [];
 
     const gateTargets = [selectedLocation, activeRoute?.destination].filter(
       (loc, idx, arr): loc is CampusLocation =>
-        Boolean(loc) && arr.findIndex((item) => item?.id === loc!.id) === idx
+        Boolean(loc) &&
+        isManuallyRegisteredLabelLocation(loc!) &&
+        arr.findIndex((item) => item?.id === loc!.id) === idx
     );
 
     gateTargets.forEach((loc) => {

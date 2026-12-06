@@ -103,6 +103,101 @@ function run() {
   assert.ok(roboLayerSrc.includes('isContextLost()'), 'RoboPark3DLayer guards against WebGL context loss');
   assert.ok(roboLayerSrc.includes('prefersReducedMotion'), 'RoboPark3DLayer respects prefers-reduced-motion');
 
+  // 3. Verify Strict Manual-Only 3D Labels & Single-Source Synchronization across 2D & 3D
+  const {
+    CUSTOM_CAMPUS_BUILDINGS,
+    getManualLabeledLocations,
+    isManuallyRegisteredLabelLocation,
+  } = loadTs('src/data/customCampusBuildings.ts');
+  const { CAMPUS_LOCATIONS } = loadTs('src/data/locations.ts', {
+    './customCampusBuildings': { CUSTOM_CAMPUS_BUILDINGS },
+  });
+
+  const manualLabels = getManualLabeledLocations(CAMPUS_LOCATIONS);
+  assert.equal(manualLabels.length, 20, 'Exactly 20 manually added/confirmed campus locations should show labels');
+
+  const expectedIds = [
+    'lpu-main-gate',
+    'baldevraj-mittal-auditorium',
+    'uni-health-center',
+    'unimall',
+    'block-55',
+    'block-55a',
+    'block-56',
+    'block-56a',
+    'block-57',
+    'bh5',
+    'bh6',
+    'block-25',
+    'campus-block-26',
+    'campus-block-27',
+    'block-28',
+    'block-29',
+    'admission-block',
+    'unipolish',
+    'lpu-helipad',
+    'robo-park',
+  ];
+  for (const id of expectedIds) {
+    assert.ok(manualLabels.some((l) => l.id === id), `Expected manual label "${id}" to appear`);
+  }
+
+  const unwantedLegacyIds = [
+    'gate-1',
+    'gate-2',
+    'gate-3',
+    'building-41',
+    'block-55-56',
+    'block-13',
+    'block-25-28',
+    'block-34',
+    'block-36',
+    'block-38',
+    'shanti-devi-auditorium',
+    'unipolis',
+    'central-library',
+    'bh-1',
+    'bh-2',
+    'bh-4',
+    'gh-2',
+    'gh-3',
+    'gh-4',
+    'sports-complex',
+    'cricket-stadium',
+    'unihospital',
+    'block-30-admin',
+  ];
+  for (const id of unwantedLegacyIds) {
+    assert.equal(
+      manualLabels.some((l) => l.id === id),
+      false,
+      `Unregistered/OSM location "${id}" must NOT appear as a floating 3D label`
+    );
+    const legacyRecord = CAMPUS_LOCATIONS.find((l) => l.id === id);
+    if (legacyRecord) {
+      assert.equal(isManuallyRegisteredLabelLocation(legacyRecord), false);
+    }
+  }
+
+  // Verify removing a name dynamically hides its label
+  const withoutUniPolishName = CAMPUS_LOCATIONS.map((l) =>
+    l.id === 'unipolish' ? { ...l, name: '', shortName: '' } : l
+  );
+  assert.equal(
+    getManualLabeledLocations(withoutUniPolishName).some((l) => l.id === 'unipolish'),
+    false,
+    'Removing a manually added name must automatically hide its label'
+  );
+
+  // Verify Campus3DMap strips external basemap symbol layers and uses getManualLabeledLocations
+  assert.ok(campus3dSrc.includes("layer.type === 'symbol'"), 'Campus3DMap must hide external OSM/MapLibre symbol labels');
+  assert.ok(campus3dSrc.includes('getManualLabeledLocations('), 'Campus3DMap must source labels exclusively from getManualLabeledLocations');
+  const campusMapSrc = fs.readFileSync(path.join(ROOT, 'src/components/map/CampusMap.tsx'), 'utf8');
+  assert.ok(
+    campusMapSrc.includes('CUSTOM_CAMPUS_BUILDINGS.forEach') && campusMapSrc.includes("(bld.shortName || bld.name)?.trim()"),
+    'CampusMap keeps 2D marker rendering synced with CUSTOM_CAMPUS_BUILDINGS and non-empty names'
+  );
+
   // Verify no broken Tailwind /98 opacity classes remain
   for (const rel of [
     'src/App.tsx',

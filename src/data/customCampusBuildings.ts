@@ -13,7 +13,12 @@ export interface CampusBuildingSeed {
 }
 
 function createCampusBuildingLocation(seed: CampusBuildingSeed): CampusLocation {
-  const shortName = seed.shortName || (seed.blockNumber ? `Block ${seed.blockNumber}` : seed.name || seed.id);
+  const shortName =
+    seed.shortName !== undefined
+      ? seed.shortName
+      : seed.blockNumber
+      ? `Block ${seed.blockNumber}`
+      : seed.name || '';
   const lowerBlock = seed.blockNumber?.toLowerCase();
   const category = seed.category || 'academic';
   const blockTags = lowerBlock
@@ -22,7 +27,7 @@ function createCampusBuildingLocation(seed: CampusBuildingSeed): CampusLocation 
 
   return {
     id: seed.id,
-    name: seed.name || shortName,
+    name: seed.name !== undefined ? seed.name : shortName,
     shortName,
     category,
     ...(seed.blockNumber ? { blockNumber: seed.blockNumber } : {}),
@@ -173,3 +178,51 @@ export const CUSTOM_CAMPUS_BUILDING_SEEDS: CampusBuildingSeed[] = [
 export const CUSTOM_CAMPUS_BUILDINGS: CampusLocation[] = CUSTOM_CAMPUS_BUILDING_SEEDS.map(
   createCampusBuildingLocation
 );
+
+/**
+ * Manually confirmed campus landmarks whose names and coordinates were explicitly supplied
+ * alongside CUSTOM_CAMPUS_BUILDINGS.
+ */
+export const MANUAL_CONFIRMED_LOCATION_IDS = [
+  'lpu-main-gate',
+  'baldevraj-mittal-auditorium',
+  'uni-health-center',
+  'unimall',
+] as const;
+
+const CUSTOM_BUILDING_ID_SET = new Set(CUSTOM_CAMPUS_BUILDING_SEEDS.map((s) => s.id));
+const MANUAL_CONFIRMED_ID_SET = new Set<string>(MANUAL_CONFIRMED_LOCATION_IDS);
+
+export function isManuallyRegisteredLabelLocation(loc: CampusLocation): boolean {
+  return CUSTOM_BUILDING_ID_SET.has(loc.id) || MANUAL_CONFIRMED_ID_SET.has(loc.id);
+}
+
+/**
+ * Single source of truth for floating building names/labels displayed on 2D & 3D maps.
+ * Automatically adds or removes map labels when entries or names change in project data.
+ */
+export function getManualLabeledLocations(locations: CampusLocation[]): CampusLocation[] {
+  const result: CampusLocation[] = [];
+  const seen = new Set<string>();
+
+  for (const id of MANUAL_CONFIRMED_LOCATION_IDS) {
+    const match = locations.find((l) => l.id === id);
+    const labelText = (match?.shortName || match?.name || '').trim();
+    if (match?.coordinates && labelText.length > 0) {
+      result.push(match);
+      seen.add(match.id);
+    }
+  }
+
+  for (const customBld of CUSTOM_CAMPUS_BUILDINGS) {
+    if (seen.has(customBld.id)) continue;
+    const match = locations.find((l) => l.id === customBld.id) || customBld;
+    const labelText = (match.shortName || match.name || '').trim();
+    if (match.coordinates && labelText.length > 0) {
+      result.push(match);
+      seen.add(match.id);
+    }
+  }
+
+  return result;
+}

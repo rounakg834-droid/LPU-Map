@@ -555,30 +555,41 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     candidateMarkersRef.current.forEach((m) => m.remove());
     candidateMarkersRef.current = [];
 
-    // Distinct verified candidates to permanently render:
+    // Distinct verified candidates to permanently render (synchronized with manually maintained data):
     // 1. LPU Main Gate (31.260692, 75.706754)
     // 2. Sh. Baldevraj Mittal Auditorium (31.258514, 75.707878)
     // 3. Uni Health Center (31.258118, 75.706783)
     // 4. UniMall (31.255779, 75.705485)
-    // 5. User-selected location (if not already one of the candidates)
+    // 5. All manually added CUSTOM_CAMPUS_BUILDINGS
     const candidatesToDisplay: CampusLocation[] = [];
 
     const mainGate = locations.find((l) => l.id === 'lpu-main-gate');
-    if (mainGate && mainGate.coordinates) candidatesToDisplay.push(mainGate);
+    if (mainGate && mainGate.coordinates && (mainGate.shortName || mainGate.name)?.trim()) {
+      candidatesToDisplay.push(mainGate);
+    }
 
     const auditorium = locations.find((l) => l.id === 'baldevraj-mittal-auditorium');
-    if (auditorium && auditorium.coordinates) candidatesToDisplay.push(auditorium);
+    if (auditorium && auditorium.coordinates && (auditorium.shortName || auditorium.name)?.trim()) {
+      candidatesToDisplay.push(auditorium);
+    }
 
     const healthCenter = locations.find((l) => l.id === 'uni-health-center');
-    if (healthCenter && healthCenter.coordinates) candidatesToDisplay.push(healthCenter);
+    if (healthCenter && healthCenter.coordinates && (healthCenter.shortName || healthCenter.name)?.trim()) {
+      candidatesToDisplay.push(healthCenter);
+    }
 
     const unimall = locations.find((l) => l.id === 'unimall');
-    if (unimall && unimall.coordinates) candidatesToDisplay.push(unimall);
+    if (unimall && unimall.coordinates && (unimall.shortName || unimall.name)?.trim()) {
+      candidatesToDisplay.push(unimall);
+    }
 
-    // Add organized custom campus buildings (e.g. Block 55, 55A, 56, 56A, 57) using their exact coordinates
     CUSTOM_CAMPUS_BUILDINGS.forEach((customBld) => {
       const bld = locations.find((l) => l.id === customBld.id) || customBld;
-      if (bld.coordinates && !candidatesToDisplay.some((c) => c.id === bld.id)) {
+      if (
+        bld.coordinates &&
+        (bld.shortName || bld.name)?.trim() &&
+        !candidatesToDisplay.some((c) => c.id === bld.id)
+      ) {
         candidatesToDisplay.push(bld);
       }
     });
