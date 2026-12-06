@@ -136,15 +136,14 @@ async function run() {
   assert.equal(bikePlan.status, 'available');
   assert.equal(routeQualityService.validateRouteGeometry(bikePlan).isValid, true);
 
-  // 5. Verify 2D, 3D, Google Maps, and App 3D toggle wiring
+  // 5. Verify 2D, 3D, and App 2D/3D toggle wiring
   const campusMapSrc = fs.readFileSync(path.join(ROOT, 'src/components/map/CampusMap.tsx'), 'utf8');
   const campus3dSrc = fs.readFileSync(path.join(ROOT, 'src/components/map/Campus3DMap.tsx'), 'utf8');
-  const googleMapSrc = fs.readFileSync(path.join(ROOT, 'src/components/map/GoogleCampusMap.tsx'), 'utf8');
   const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
 
   assert.ok(campusMapSrc.includes("loc.id === 'robo-park'") && campusMapSrc.includes("label = 'Robo Park LPU'"));
   assert.ok(campus3dSrc.includes('createRoboPark3DLayer') && campus3dSrc.includes('ROBO_PARK_3D_LAYER_ID'));
-  assert.ok(googleMapSrc.includes("loc.id === 'robo-park'"));
+  assert.ok(!appSrc.includes('GoogleCampusMap'), 'Google map mode must remain removed from App.tsx');
   assert.ok(appSrc.includes('isWebGLSupported') && appSrc.includes('is3DDisabled={!is3DAvailable}'));
 
   assert.equal(ROBO_PARK_3D_LAYER_ID, 'robo-park-3d-sculpture');

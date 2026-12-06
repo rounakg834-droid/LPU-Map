@@ -34,7 +34,7 @@ interface PlaceDetailsSheetProps {
   onStartNavigation?: (plan: import('../../types/navigation').RoutePlan) => void;
   onRequestGps?: () => void;
   onAddEvent?: (locationId: string) => void;
-  preferEngine?: 'campus' | 'google' | 'valhalla';
+  preferEngine?: 'campus' | 'valhalla';
 }
 
 export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({

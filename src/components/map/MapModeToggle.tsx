@@ -1,7 +1,7 @@
 import React from 'react';
-import { Layers, Box, Globe } from 'lucide-react';
+import { Layers, Box } from 'lucide-react';
 
-export type MapDisplayMode = '2d' | '3d' | 'google';
+export type MapDisplayMode = '2d' | '3d';
 
 interface MapModeToggleProps {
   mode: MapDisplayMode;
@@ -67,21 +67,6 @@ export const MapModeToggle: React.FC<MapModeToggleProps> = ({
         {is3DDisabled && (
           <span className="text-[9px] font-bold text-amber-500 tracking-tight uppercase">No WebGL</span>
         )}
-      </button>
-
-      {/* Google Maps Platform Mode */}
-      <button
-        type="button"
-        onClick={() => onChangeMode('google')}
-        className={`flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-all duration-200 active:scale-95 ${
-          mode === 'google'
-            ? 'bg-blue-600 text-white shadow-sm'
-            : 'text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400'
-        }`}
-        title="Google Maps Platform: Official Google road network, labels, Places API, and Routes API"
-      >
-        <Globe className="w-3.5 h-3.5" />
-        <span>Google</span>
       </button>
     </div>
   );

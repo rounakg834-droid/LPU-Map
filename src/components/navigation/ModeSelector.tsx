@@ -23,7 +23,7 @@ interface ModeSelectorProps {
   userCoords: Coordinates | null;
   onStartNavigation: (routePlan: RoutePlan) => void;
   onRequestGps: () => void;
-  preferEngine?: 'campus' | 'google' | 'valhalla';
+  preferEngine?: 'campus' | 'valhalla';
 }
 
 export const ModeSelector: React.FC<ModeSelectorProps> = ({
@@ -163,7 +163,7 @@ export const ModeSelector: React.FC<ModeSelectorProps> = ({
                 {routePlan.requiresGpsPermission
                   ? 'Live GPS Required'
                   : routePlan.status === 'error'
-                  ? `${routePlan.sourceEngine === 'valhalla' ? 'Valhalla' : preferEngine === 'google' ? 'Google Routes' : 'Campus Routing'} Error (${routePlan.errorCode || 'API'})`
+                  ? `${routePlan.sourceEngine === 'valhalla' ? 'Valhalla' : 'Campus Routing'} Error (${routePlan.errorCode || 'API'})`
                   : `Route Unavailable for ${currentModeConfig?.label} Mode`}
               </span>
             </div>
@@ -205,9 +205,7 @@ export const ModeSelector: React.FC<ModeSelectorProps> = ({
         <div className="pt-1.5 border-t border-slate-100 flex items-start gap-1 text-[10px] text-slate-400 leading-tight">
           <Info className="w-3 h-3 text-brand-600 flex-shrink-0 mt-0.5" />
           <span>
-            {preferEngine === 'google'
-              ? 'Routes calculated via Google Routes API v2 (backend proxy).'
-              : preferEngine === 'valhalla'
+            {preferEngine === 'valhalla'
               ? 'Primary: Valhalla road routing from OpenStreetMap. If unavailable, the route uses the verified campus graph and identifies that fallback.'
               : currentMode === 'car'
               ? 'Private vehicles restricted from central pedestrian corridors.'

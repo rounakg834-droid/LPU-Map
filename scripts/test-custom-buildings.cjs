@@ -119,10 +119,10 @@ function run() {
     assert.equal(byKey[0]?.id, exp.id, `Search "${exp.searchKey}" should rank ${exp.id} first`);
   }
 
-  // Verify 2D, 3D, and Google Map rendering integration
+  // Verify 2D and 3D Map rendering integration
   const campusMapSrc = fs.readFileSync(path.join(ROOT, 'src/components/map/CampusMap.tsx'), 'utf8');
   const campus3dSrc = fs.readFileSync(path.join(ROOT, 'src/components/map/Campus3DMap.tsx'), 'utf8');
-  const googleMapSrc = fs.readFileSync(path.join(ROOT, 'src/components/map/GoogleCampusMap.tsx'), 'utf8');
+  const toggleSrc = fs.readFileSync(path.join(ROOT, 'src/components/map/MapModeToggle.tsx'), 'utf8');
 
   assert.ok(
     campusMapSrc.includes('CUSTOM_CAMPUS_BUILDINGS'),
@@ -137,8 +137,8 @@ function run() {
     'Campus3DMap.tsx (3D) must render all 5 verified building labels anchored geographically'
   );
   assert.ok(
-    googleMapSrc.includes('CUSTOM_CAMPUS_BUILDINGS'),
-    'GoogleCampusMap.tsx must include CUSTOM_CAMPUS_BUILDINGS'
+    !toggleSrc.includes('google') && !toggleSrc.includes('Google'),
+    'MapModeToggle.tsx must expose only 2D and 3D modes'
   );
 
   console.log('ALL CUSTOM CAMPUS BUILDINGS TESTS PASSED');

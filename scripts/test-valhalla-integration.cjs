@@ -121,7 +121,7 @@ async function run() {
   const appSource = require('fs').readFileSync(path.join(__dirname, '../src/App.tsx'), 'utf8');
   assert(routingSource.includes("if (preferEngine === 'valhalla')"), 'MapLibre route engine selects Valhalla first');
   assert(routingSource.includes('using the verified campus graph fallback'), 'Fallback is clearly identified');
-  assert(appSource.includes("mapMode === 'google' ? 'google' : 'valhalla'"), 'Google remains isolated from MapLibre routing');
+  assert(appSource.includes("activeRoutingEngine = 'valhalla'") && !appSource.includes("mapMode === 'google'"), 'MapLibre 2D/3D uses Valhalla without Google mode');
   assert(appSource.includes('if (!userCoords) startTracking();'), 'MapLibre requests GPS instead of using a synthetic start coordinate');
 
   const network = require('../src/data/campusRoadNetwork.json');

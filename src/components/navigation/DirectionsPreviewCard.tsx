@@ -311,13 +311,6 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
               </div>
             )}
 
-            {routePlan.sourceEngine === 'google_routes_api' && (
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-[10px] font-bold">
-                <CheckCircle2 className="w-3 h-3 text-blue-600" />
-                <span>Google Routes API (Compute Routes v2)</span>
-              </div>
-            )}
-
             {routePlan.notes && (
               <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
                 {routePlan.notes}
@@ -385,7 +378,7 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
                 {routePlan?.requiresGpsPermission
                   ? 'Live GPS Permission Required'
                   : routePlan?.status === 'error'
-                  ? `Google Routes Error${routePlan?.errorCode ? ` (${routePlan.errorCode})` : ''}`
+                  ? `Routing Error${routePlan?.errorCode ? ` (${routePlan.errorCode})` : ''}`
                   : 'Route Unavailable'}
               </span>
             </div>

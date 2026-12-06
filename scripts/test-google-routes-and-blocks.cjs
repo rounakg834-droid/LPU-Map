@@ -29,12 +29,12 @@ async function run() {
   // TEST 1: Removal of Visible Routing Dots & Graph Data Preservation
   // --------------------------------------------------------------------------
   console.log('TEST 1: Removal of Visible Routing Dots & Intact Routing Graph');
-  const googleCampusMapSrc = fs.readFileSync(
-    path.join(__dirname, '../src/components/map/GoogleCampusMap.tsx'),
-    'utf8'
-  );
   const campusMapSrc = fs.readFileSync(
     path.join(__dirname, '../src/components/map/CampusMap.tsx'),
+    'utf8'
+  );
+  const toggleSrc = fs.readFileSync(
+    path.join(__dirname, '../src/components/map/MapModeToggle.tsx'),
     'utf8'
   );
   const network = JSON.parse(
@@ -42,9 +42,9 @@ async function run() {
   );
 
   assert.strictEqual(
-    googleCampusMapSrc.includes('SymbolPath.CIRCLE'),
+    toggleSrc.includes('Google') || toggleSrc.includes("'google'"),
     false,
-    'GoogleCampusMap.tsx must not render bare SymbolPath.CIRCLE dots'
+    'MapModeToggle.tsx must not expose Google map mode'
   );
   assert.strictEqual(
     campusMapSrc.includes("type: 'circle'"),
@@ -60,12 +60,12 @@ async function run() {
     'Underlying routing graph data must remain intact'
   );
   assert(
-    googleCampusMapSrc.includes('Start (Your GPS)') && campusMapSrc.includes('originMarkerRef'),
+    campusMapSrc.includes('originMarkerRef') && campusMapSrc.includes('destinationMarkerRef'),
     'Start and destination markers must be rendered for active routes'
   );
   console.log('  ✓ Bare circular dot markers removed from visual maps');
   console.log('  ✓ Underlying campus routing graph intact (242 nodes, 323 segments)');
-  console.log('  ✓ Start and Destination pins configured on both maps\n');
+  console.log('  ✓ Start and Destination pins configured on map\n');
 
   // --------------------------------------------------------------------------
   // TEST 2: Block 26 & Block 27 Labels, Verified Coords & Search
@@ -105,18 +105,13 @@ async function run() {
     false,
     'CampusMap must not render incorrect floating Block 26/27 pill labels'
   );
-  assert.strictEqual(
-    googleCampusMapSrc.includes("btn26.textContent = 'Block 26'") || googleCampusMapSrc.includes("btn27.textContent = 'Block 27'"),
-    false,
-    'GoogleCampusMap must not render incorrect floating Block 26/27 pill labels'
-  );
   assert(
     campus3dMapSrc.includes("loc.id !== 'block-26' && loc.id !== 'block-27'"),
     'Campus3DMap must suppress incorrect floating Block 26/27 labels'
   );
   assert(searchServiceSrc.includes("'block-26'") && searchServiceSrc.includes("'block-27'"), 'SearchService indexes Block 26 and Block 27');
   assert(sheetSrc.includes('Shared Verified Complex Coordinates') && sheetSrc.includes('Get Directions'), 'PlaceDetailsSheet explains shared Block 25-28 coordinates and offers Get Directions');
-  console.log('  ✓ Floating Block 26 & Block 27 pill labels removed across 2D, 3D, and Google maps');
+  console.log('  ✓ Floating Block 26 & Block 27 pill labels removed across 2D and 3D maps');
   console.log('  ✓ Shared Block 25-28 verified coordinate (31.25350, 75.70250), search, and routing preserved\n');
 
   // --------------------------------------------------------------------------

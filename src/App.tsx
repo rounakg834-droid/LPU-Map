@@ -5,8 +5,6 @@ import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { NavigationMenuDrawer } from './components/common/NavigationMenuDrawer';
 import { CampusMap } from './components/map/CampusMap';
 import { Campus3DMap } from './components/map/Campus3DMap';
-import { GoogleCampusMap } from './components/map/GoogleCampusMap';
-import { GoogleMapsConfigModal } from './components/admin/GoogleMapsConfigModal';
 import { MapModeToggle, MapDisplayMode } from './components/map/MapModeToggle';
 import { SearchBar } from './components/search/SearchBar';
 import { PlaceDetailsSheet } from './components/sheet/PlaceDetailsSheet';
@@ -54,7 +52,6 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   const [selectedCategory, setSelectedCategory] = useState<LocationCategory | 'all'>('all');
   const [isSavedModalOpen, setIsSavedModalOpen] = useState<boolean>(false);
   const [isNavMenuOpen, setIsNavMenuOpen] = useState<boolean>(false);
-  const [isGoogleConfigOpen, setIsGoogleConfigOpen] = useState<boolean>(false);
   const [mapMode, setMapMode] = useState<MapDisplayMode>('2d');
   const [toasts, setToasts] = useState<ToastProps[]>([]);
 
@@ -375,7 +372,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     ? { lat: position.coords.latitude, lng: position.coords.longitude }
     : null;
 
-  const activeRoutingEngine: 'valhalla' | 'google' = mapMode === 'google' ? 'google' : 'valhalla';
+  const activeRoutingEngine = 'valhalla' as const;
 
   const pickPreferredRouteIndex = useCallback(
     (
@@ -425,7 +422,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       origin: { lat: number; lng: number } | null,
       dest: CampusLocation,
       mode: NavigationMode,
-      engine: 'valhalla' | 'google' = activeRoutingEngine
+      engine: 'valhalla' | 'campus' = activeRoutingEngine
     ) => {
       previewAbortRef.current?.abort();
       const controller = new AbortController();
@@ -500,7 +497,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     [activeRoutingEngine, campusLocations, pickPreferredRouteIndex, showToast]
   );
 
-  // Handle 2D / 3D / Google Map Mode Transition
+  // Handle 2D / 3D Map Mode Transition
   const is3DAvailable = useMemo(() => isWebGLSupported(), []);
   const handleToggleMapMode = useCallback(
     (newMode: MapDisplayMode) => {
@@ -509,22 +506,19 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         return;
       }
       setMapMode(newMode);
-      const nextEngine: 'valhalla' | 'google' = newMode === 'google' ? 'google' : 'valhalla';
 
       if (isPreviewing && previewDestination) {
         if (!userCoords) startTracking();
-        void requestPreviewRoute(userCoords, previewDestination, selectedNavMode, nextEngine);
+        void requestPreviewRoute(userCoords, previewDestination, selectedNavMode, activeRoutingEngine);
       }
 
-      if (newMode === 'google') {
-        showToast('🌐 Google Maps Platform: Official roads, labels & Compute Routes API', 'info');
-      } else if (newMode === '3d') {
+      if (newMode === '3d') {
         showToast('🏙️ 3D Campus View: Extruded buildings & Robo Park 3D robot landmark', 'info');
       } else {
         showToast('🗺️ MapLibre + OpenStreetMap: Valhalla road routing with verified campus fallback', 'info');
       }
     },
-    [showToast, is3DAvailable, isPreviewing, previewDestination, userCoords, selectedNavMode, startTracking, requestPreviewRoute]
+    [showToast, is3DAvailable, isPreviewing, previewDestination, userCoords, selectedNavMode, activeRoutingEngine, startTracking, requestPreviewRoute]
   );
 
   // Start live GPS navigation along calculated route (State B: Active Navigation)
@@ -560,7 +554,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       setIsNorthUp(false);
       startTracking();
       void requestOrientationPermission();
-      // Preserve active 2D, 3D, or Google map mode cleanly during live navigation
+      // Preserve active 2D or 3D map mode cleanly during live navigation
       // Spoken departure guidance
       voiceNavigationService.resetNavigationState();
       voiceNavigationService.announceDeparture(plan.instructions?.[0]);
@@ -662,12 +656,12 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     void requestPreviewRoute(userCoords, previewDestination, selectedNavMode, activeRoutingEngine);
   }, [previewDestination, userCoords, selectedNavMode, activeRoutingEngine, startTracking, requestPreviewRoute]);
 
-  // Recalculate after live GPS becomes available for either external routing engine.
+  // Recalculate after live GPS becomes available for Valhalla routing.
   useEffect(() => {
     if (
       isPreviewing &&
       previewDestination &&
-      (activeRoutingEngine === 'google' || activeRoutingEngine === 'valhalla') &&
+      activeRoutingEngine === 'valhalla' &&
       userCoords &&
       activeRoute?.requiresGpsPermission
     ) {
@@ -1164,35 +1158,8 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
 
   return (
     <div className="relative w-full h-full h-screen-dvh overflow-hidden bg-slate-100 flex flex-col">
-      {/* Google Maps Platform OR 2D Leaflet Campus Map OR 3D MapLibre WebGL Campus Map */}
-      {mapMode === 'google' ? (
-        <GoogleCampusMap
-          locations={displayedLocations}
-          selectedLocation={selectedLocation}
-          onSelectLocation={handleSelectLocation}
-          userPosition={position}
-          heading={heading}
-          selectedCategory={selectedCategory}
-          activeRoute={activeRoute}
-          isNavigating={isNavigating}
-          isPreviewing={isPreviewing}
-          isFollowing={isFollowing}
-          onSetIsFollowing={setIsFollowing}
-          isNorthUp={isNorthUp}
-          onToggleNorthUp={() => setIsNorthUp(!isNorthUp)}
-          events={events}
-          selectedEvent={selectedEvent}
-          onSelectEvent={handleSelectEvent}
-          friendShare={friendShare}
-          onSelectFriend={() => setIsFriendSheetOpen(true)}
-          roadClosures={roadClosures}
-          onOpenConfigModal={() => setIsGoogleConfigOpen(true)}
-          onFallbackTo2D={() => {
-            setMapMode('2d');
-            showToast('Switched to verified 2D Leaflet campus map', 'info');
-          }}
-        />
-      ) : mapMode === '3d' ? (
+      {/* 2D Leaflet/MapLibre Campus Map OR 3D MapLibre WebGL Campus Map */}
+      {mapMode === '3d' ? (
         <Campus3DMap
           locations={displayedLocations}
           selectedLocation={selectedLocation}
@@ -1340,7 +1307,6 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         isSharingActive={Boolean(activeMyShare && !activeMyShare.revoked)}
         mapMode={mapMode}
         onToggleMapMode={handleToggleMapMode}
-        onOpenGoogleConfig={() => setIsGoogleConfigOpen(true)}
       />
 
       {/* Floating Search Bar (hidden during active turn-by-turn navigation or preview) */}
@@ -1386,8 +1352,6 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           originLabel={
             position
               ? 'Your Live GPS Location'
-              : activeRoutingEngine === 'google'
-              ? 'GPS Permission Required'
               : 'Campus Main Gate (Fallback)'
           }
           onRetryGps={startTracking}
@@ -1700,15 +1664,6 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         isOpen={isAdminModalOpen}
         onClose={() => setIsAdminModalOpen(false)}
         onShowToast={showToast}
-      />
-
-      {/* Google Maps Platform Configuration & Setup Guide Modal */}
-      <GoogleMapsConfigModal
-        isOpen={isGoogleConfigOpen}
-        onClose={() => setIsGoogleConfigOpen(false)}
-        onKeyUpdated={() => {
-          showToast('Google Maps Platform configuration updated', 'success');
-        }}
       />
 
       {/* Notification Toast Stack (Bottom-safe on mobile so MapModeToggle stays clickable) */}
