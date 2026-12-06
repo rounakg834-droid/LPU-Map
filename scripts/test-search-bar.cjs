@@ -49,7 +49,7 @@ function run() {
 
   // 1. Approved-only data source & zero duplicates
   const emptyResults = searchService.search('');
-  assert.equal(emptyResults.length, 27, 'Curated approved search registry must contain all 27 approved locations');
+  assert.equal(emptyResults.length, 28, 'Curated approved search registry must contain all 28 approved locations');
   assert.equal(new Set(emptyResults.map((l) => l.id)).size, emptyResults.length, 'No duplicate approved locations');
   for (const loc of emptyResults) {
     assert.ok(approvedIdSet.has(loc.id), `Approved search item ${loc.id} must come from curated dataset`);
@@ -110,6 +110,10 @@ function run() {
     ['Sports', 'campus-sports-complex'],
     ['gym', 'campus-sports-complex'],
     ['athletics', 'campus-sports-complex'],
+    ['GH7', 'gh7'],
+    ['gh-7', 'gh7'],
+    ['Girls Hostel 7', 'gh7'],
+    ['Girls Hostel', 'gh7'],
   ];
 
   for (const [query, expectedTopId] of positiveQueries) {
@@ -154,8 +158,10 @@ function run() {
     'BH2',
     'BH-2',
     'Boys Hostel 2',
-    'Girls Hostel',
+    'Girls Hostel 1',
+    'Girls Hostel 2',
     'GH-1',
+    'GH2',
     'Central Library',
     'Library',
     'UniHospital',

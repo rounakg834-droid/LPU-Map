@@ -52,10 +52,11 @@ const EXPECTED = [
   { id: 'campus-food-court', searchKey: 'Food Court', shortName: 'Food Court', name: 'Food Court', osmId: '1550425052', lat: 31.25227786434516, lng: 75.70180263651596 },
   { id: 'bh1', searchKey: 'BH1', blockNumber: 'BH1', shortName: 'BH1', name: 'BH1', osmId: '422548300', lat: 31.25132358165692, lng: 75.70045432918712 },
   { id: 'campus-sports-complex', searchKey: 'Sports Complex', shortName: 'Sports Complex', name: 'Sports Complex', osmId: '422737297', lat: 31.250958614789273, lng: 75.70177301259668 },
+  { id: 'gh7', searchKey: 'Girls Hostel 7', blockNumber: 'GH7', shortName: 'GH7', name: 'Girls Hostel 7', osmId: '422437894', lat: 31.251449711798386, lng: 75.70250246743288 },
 ];
 
 async function run() {
-  console.log('Running Custom Campus Buildings (Blocks 55..57, BH1, BH5, BH6, Blocks 25..29, Admission Block, UniPolish, LPU Helipad, Robo Park LPU, Blocks 41..44, Food Court, Sports Complex) Verification...');
+  console.log('Running Custom Campus Buildings (Blocks 55..57, BH1, BH5, BH6, GH7, Blocks 25..29, Admission Block, UniPolish, LPU Helipad, Robo Park LPU, Blocks 41..44, Food Court, Sports Complex) Verification...');
 
   global.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 
@@ -64,7 +65,7 @@ async function run() {
     './customCampusBuildings': { CUSTOM_CAMPUS_BUILDINGS },
   });
 
-  assert.equal(CUSTOM_CAMPUS_BUILDINGS.length, 23);
+  assert.equal(CUSTOM_CAMPUS_BUILDINGS.length, 24);
 
   for (const exp of EXPECTED) {
     const record = CAMPUS_LOCATIONS.find((l) => l.id === exp.id);
@@ -94,7 +95,7 @@ async function run() {
   const manualLabels = getManualLabeledLocations(CAMPUS_LOCATIONS);
   const manualIds = manualLabels.map((l) => l.id);
   assert.equal(new Set(manualIds).size, manualIds.length, 'No duplicate floating markers allowed');
-  for (const newId of ['campus-block-41', 'campus-block-42', 'campus-block-43', 'campus-block-44', 'campus-food-court', 'bh1', 'campus-sports-complex']) {
+  for (const newId of ['campus-block-41', 'campus-block-42', 'campus-block-43', 'campus-block-44', 'campus-food-court', 'bh1', 'campus-sports-complex', 'gh7']) {
     assert.ok(manualIds.includes(newId), `${newId} must be included in 2D/3D map labels`);
   }
 
@@ -164,6 +165,8 @@ async function run() {
     ['bh-1', 'bh1'],
     ['gym', 'campus-sports-complex'],
     ['athletics', 'campus-sports-complex'],
+    ['GH7', 'gh7'],
+    ['Girls Hostel 7', 'gh7'],
   ]) {
     const res = searchService.search(aliasCheck[0]);
     assert.ok(
@@ -196,7 +199,7 @@ async function run() {
     './valhallaService': { valhallaService: {} },
   });
 
-  for (const destId of ['campus-block-41', 'campus-block-42', 'campus-block-43', 'campus-block-44', 'campus-food-court', 'bh1', 'campus-sports-complex']) {
+  for (const destId of ['campus-block-41', 'campus-block-42', 'campus-block-43', 'campus-block-44', 'campus-food-court', 'bh1', 'campus-sports-complex', 'gh7']) {
     const dest = CAMPUS_LOCATIONS.find((l) => l.id === destId);
     const routeRes = await routingService.calculateRouteOptions(
       { lat: 31.2528, lng: 75.7024 },

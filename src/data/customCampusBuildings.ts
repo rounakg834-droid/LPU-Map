@@ -276,6 +276,18 @@ export const CUSTOM_CAMPUS_BUILDING_SEEDS: CampusBuildingSeed[] = [
       'stadium',
     ],
   },
+  {
+    id: 'gh7',
+    blockNumber: 'GH7',
+    shortName: 'GH7',
+    name: 'Girls Hostel 7',
+    category: 'hostel_girls',
+    lat: 31.251449711798386,
+    lng: 75.70250246743288,
+    osmId: '422437894',
+    description: 'GH7 (Girls Hostel 7) anchored at exact user-supplied geographic coordinates (OSM Way 422437894).',
+    extraTags: ['gh7', 'gh-7', 'gh 7', 'girls hostel 7', 'girls hostel', 'hostel'],
+  },
 ];
 
 export const CUSTOM_CAMPUS_BUILDINGS: CampusLocation[] = CUSTOM_CAMPUS_BUILDING_SEEDS.map(
