@@ -13323,6 +13323,547 @@ export const CAMPUS_3D_FOOTPRINTS: Campus3DFeatureCollection = {
           ]
         ]
       }
+    },
+    {
+      "type": "Feature",
+      "id": "block-55",
+      "properties": {
+        "id": "block-55",
+        "osmId": "422547448",
+        "name": "Block 55",
+        "shortName": "Block 55",
+        "category": "academic",
+        "blockNumber": "55",
+        "height": 22,
+        "baseHeight": 0,
+        "floors": 9,
+        "color": "#cbd5e1",
+        "accentColor": "#64748b",
+        "isApproximate": false,
+        "geometrySource": "verified_osm",
+        "center": [
+          75.7034997,
+          31.2471462
+        ],
+        "description": "Verified OpenStreetMap building footprint for Block 55 (OSM Way 422547448, 9 levels).",
+        "isVerifiedCampusFacility": true,
+        "isUnverified": false
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              75.7031955,
+              31.2470677
+            ],
+            [
+              75.7033012,
+              31.2471594
+            ],
+            [
+              75.7033294,
+              31.2471357
+            ],
+            [
+              75.7033581,
+              31.2471605
+            ],
+            [
+              75.7033323,
+              31.2471823
+            ],
+            [
+              75.7034568,
+              31.2472901
+            ],
+            [
+              75.7034782,
+              31.247272
+            ],
+            [
+              75.7034977,
+              31.2472889
+            ],
+            [
+              75.703473,
+              31.2473097
+            ],
+            [
+              75.7035894,
+              31.2474105
+            ],
+            [
+              75.7037919,
+              31.2472396
+            ],
+            [
+              75.7036821,
+              31.2471445
+            ],
+            [
+              75.7036594,
+              31.2471637
+            ],
+            [
+              75.7036384,
+              31.2471455
+            ],
+            [
+              75.7036614,
+              31.2471261
+            ],
+            [
+              75.7035797,
+              31.2470553
+            ],
+            [
+              75.7035279,
+              31.2470104
+            ],
+            [
+              75.7035144,
+              31.2470218
+            ],
+            [
+              75.7034985,
+              31.247008
+            ],
+            [
+              75.7035216,
+              31.2469886
+            ],
+            [
+              75.703407,
+              31.2468893
+            ],
+            [
+              75.7031955,
+              31.2470677
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "block-55a",
+      "properties": {
+        "id": "block-55a",
+        "osmId": "422547449",
+        "name": "Block 55A",
+        "shortName": "Block 55A",
+        "category": "academic",
+        "blockNumber": "55A",
+        "height": 22,
+        "baseHeight": 0,
+        "floors": 9,
+        "color": "#cbd5e1",
+        "accentColor": "#64748b",
+        "isApproximate": false,
+        "geometrySource": "verified_osm",
+        "center": [
+          75.7038448,
+          31.2470049
+        ],
+        "description": "Verified OpenStreetMap building footprint for Block 55A (OSM Way 422547449, 9 levels).",
+        "isVerifiedCampusFacility": true,
+        "isUnverified": false
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              75.7036338,
+              31.2469358
+            ],
+            [
+              75.7036817,
+              31.2469761
+            ],
+            [
+              75.7037662,
+              31.2470472
+            ],
+            [
+              75.7038873,
+              31.247149
+            ],
+            [
+              75.7039087,
+              31.2471284
+            ],
+            [
+              75.7039329,
+              31.2470997
+            ],
+            [
+              75.703961,
+              31.2470585
+            ],
+            [
+              75.7039825,
+              31.247016
+            ],
+            [
+              75.7039986,
+              31.2469793
+            ],
+            [
+              75.7040147,
+              31.2469369
+            ],
+            [
+              75.7038375,
+              31.2469212
+            ],
+            [
+              75.7037249,
+              31.2469112
+            ],
+            [
+              75.7036526,
+              31.2469048
+            ],
+            [
+              75.7036338,
+              31.2469358
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "block-56",
+      "properties": {
+        "id": "block-56",
+        "osmId": "422547450",
+        "name": "Block 56",
+        "shortName": "Block 56",
+        "category": "academic",
+        "blockNumber": "56",
+        "height": 22,
+        "baseHeight": 0,
+        "floors": 9,
+        "color": "#cbd5e1",
+        "accentColor": "#64748b",
+        "isApproximate": false,
+        "geometrySource": "verified_osm",
+        "center": [
+          75.7037635,
+          31.2467177
+        ],
+        "description": "Verified OpenStreetMap building footprint for Block 56 (OSM Way 422547450, 9 levels).",
+        "isVerifiedCampusFacility": true,
+        "isUnverified": false
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              75.7034648,
+              31.2468268
+            ],
+            [
+              75.7036283,
+              31.2468393
+            ],
+            [
+              75.7036321,
+              31.2468026
+            ],
+            [
+              75.7036604,
+              31.2468048
+            ],
+            [
+              75.7036581,
+              31.2468268
+            ],
+            [
+              75.7037306,
+              31.2468323
+            ],
+            [
+              75.7038416,
+              31.2468408
+            ],
+            [
+              75.7038437,
+              31.2468204
+            ],
+            [
+              75.7038768,
+              31.246823
+            ],
+            [
+              75.7038745,
+              31.2468449
+            ],
+            [
+              75.7040364,
+              31.2468573
+            ],
+            [
+              75.7040612,
+              31.2466196
+            ],
+            [
+              75.7039027,
+              31.2466075
+            ],
+            [
+              75.7039004,
+              31.2466296
+            ],
+            [
+              75.7038663,
+              31.246627
+            ],
+            [
+              75.7038683,
+              31.246608
+            ],
+            [
+              75.7037836,
+              31.2466015
+            ],
+            [
+              75.7036875,
+              31.2465942
+            ],
+            [
+              75.7036849,
+              31.2466194
+            ],
+            [
+              75.7036491,
+              31.2466167
+            ],
+            [
+              75.703653,
+              31.2465794
+            ],
+            [
+              75.7034919,
+              31.2465671
+            ],
+            [
+              75.7034648,
+              31.2468268
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "block-56a",
+      "properties": {
+        "id": "block-56a",
+        "osmId": "422547451",
+        "name": "Block 56A",
+        "shortName": "Block 56A",
+        "category": "academic",
+        "blockNumber": "56A",
+        "height": 22,
+        "baseHeight": 0,
+        "floors": 9,
+        "color": "#cbd5e1",
+        "accentColor": "#64748b",
+        "isApproximate": false,
+        "geometrySource": "verified_osm",
+        "center": [
+          75.7038998,
+          31.2464121
+        ],
+        "description": "Verified OpenStreetMap building footprint for Block 56A (OSM Way 422547451, 9 levels).",
+        "isVerifiedCampusFacility": true,
+        "isUnverified": false
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              75.7037022,
+              31.2464783
+            ],
+            [
+              75.7036888,
+              31.2464473
+            ],
+            [
+              75.7037451,
+              31.246412
+            ],
+            [
+              75.703824,
+              31.2463604
+            ],
+            [
+              75.7039838,
+              31.246265
+            ],
+            [
+              75.7040066,
+              31.2463086
+            ],
+            [
+              75.7040308,
+              31.2463533
+            ],
+            [
+              75.7040428,
+              31.2463935
+            ],
+            [
+              75.7040576,
+              31.2464496
+            ],
+            [
+              75.704067,
+              31.2465035
+            ],
+            [
+              75.7038712,
+              31.24649
+            ],
+            [
+              75.7037776,
+              31.2464835
+            ],
+            [
+              75.7037022,
+              31.2464783
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "block-57",
+      "properties": {
+        "id": "block-57",
+        "osmId": "422547452",
+        "name": "Block 57",
+        "shortName": "Block 57",
+        "category": "academic",
+        "blockNumber": "57",
+        "height": 22,
+        "baseHeight": 0,
+        "floors": 9,
+        "color": "#cbd5e1",
+        "accentColor": "#64748b",
+        "isApproximate": false,
+        "geometrySource": "verified_osm",
+        "center": [
+          75.7036135,
+          31.2462438
+        ],
+        "description": "Verified OpenStreetMap building footprint for Block 57 (OSM Way 422547452, 9 levels).",
+        "isVerifiedCampusFacility": true,
+        "isUnverified": false
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              75.7037514,
+              31.2460068
+            ],
+            [
+              75.7036242,
+              31.2460815
+            ],
+            [
+              75.703643,
+              31.2461049
+            ],
+            [
+              75.7036164,
+              31.2461205
+            ],
+            [
+              75.7035968,
+              31.2460961
+            ],
+            [
+              75.7034465,
+              31.2461844
+            ],
+            [
+              75.703465,
+              31.2462075
+            ],
+            [
+              75.7034371,
+              31.2462239
+            ],
+            [
+              75.7034136,
+              31.2461946
+            ],
+            [
+              75.7032847,
+              31.2462703
+            ],
+            [
+              75.7034635,
+              31.2464928
+            ],
+            [
+              75.703623,
+              31.2463991
+            ],
+            [
+              75.7036,
+              31.2463705
+            ],
+            [
+              75.7036248,
+              31.246356
+            ],
+            [
+              75.7036374,
+              31.2463716
+            ],
+            [
+              75.703685,
+              31.2463452
+            ],
+            [
+              75.7037618,
+              31.2462985
+            ],
+            [
+              75.703739,
+              31.2462701
+            ],
+            [
+              75.7037726,
+              31.2462504
+            ],
+            [
+              75.70379,
+              31.2462721
+            ],
+            [
+              75.7039086,
+              31.2462024
+            ],
+            [
+              75.7037514,
+              31.2460068
+            ]
+          ]
+        ]
+      }
     }
   ]
 };

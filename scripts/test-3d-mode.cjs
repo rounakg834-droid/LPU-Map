@@ -232,6 +232,27 @@ function run() {
     assert.deepEqual(ring[0], ring[ring.length - 1], `${spec.id} polygon ring must be closed`);
   }
 
+  // Verify Blocks 55, 55A, 56, 56A, and 57 have exact verified OSM 3D footprints
+  const block55Specs = [
+    { id: 'block-55', osmId: '422547448', shortName: 'Block 55' },
+    { id: 'block-55a', osmId: '422547449', shortName: 'Block 55A' },
+    { id: 'block-56', osmId: '422547450', shortName: 'Block 56' },
+    { id: 'block-56a', osmId: '422547451', shortName: 'Block 56A' },
+    { id: 'block-57', osmId: '422547452', shortName: 'Block 57' },
+  ];
+  for (const spec of block55Specs) {
+    const matches = CAMPUS_3D_FOOTPRINTS.features.filter((f) => f.properties.id === spec.id);
+    assert.equal(matches.length, 1, `Exactly one 3D building feature must exist for ${spec.id}`);
+    const feat = matches[0];
+    assert.equal(feat.properties.osmId, spec.osmId);
+    assert.equal(feat.properties.shortName, spec.shortName);
+    assert.equal(feat.properties.geometrySource, 'verified_osm');
+    assert.ok(feat.properties.height >= 18 && feat.properties.floors >= 5, `${spec.id} must have visible 3D height`);
+    const ring = feat.geometry.coordinates[0];
+    assert.ok(ring.length >= 10, `${spec.id} must use exact multi-vertex OSM 2D footprint`);
+    assert.deepEqual(ring[0], ring[ring.length - 1], `${spec.id} polygon ring must be closed`);
+  }
+
   // Verify no broken Tailwind /98 opacity classes remain
   for (const rel of [
     'src/App.tsx',
