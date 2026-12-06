@@ -16,15 +16,16 @@ export interface LiveLocationCoords {
 export interface LiveLocationShare {
   token: string; // Secure unguessable token, e.g. lpu_loc_...
   creatorId: string; // Student UID
-  creatorDisplayName: string; // "Rahul"
+  creatorDisplayName: string; // "LPU Student" or signed-in student displayName
   durationMinutes: ShareDurationMinutes;
   isLive: boolean; // true = moving live GPS, false = static one-time pin
-  coords: LiveLocationCoords;
+  coords: LiveLocationCoords | null; // Null once revoked/expired
   createdAt: string; // ISO string
   expiresAt: string; // ISO string
   revoked: boolean;
   note?: string;
   passcode?: string; // Optional PIN for recipient verification
+  backendMode?: 'firebase' | 'api' | 'static_pin';
 }
 
 export interface CreateLocationShareInput {
@@ -32,6 +33,7 @@ export interface CreateLocationShareInput {
   isLive: boolean;
   note?: string;
   passcode?: string;
+  creatorDisplayName?: string;
 }
 
 export interface FriendLocationState {

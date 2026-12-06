@@ -9,7 +9,7 @@ interface FriendMarkerProps {
 }
 
 export const FriendMarker: React.FC<FriendMarkerProps> = ({ share, onSelect }) => {
-  if (!share || share.revoked) return null;
+  if (!share || share.revoked || !share.coords) return null;
 
   const { lat, lng, accuracy } = share.coords;
   const isExpired = new Date(share.expiresAt).getTime() <= Date.now();

@@ -36,7 +36,7 @@ import { NavigationMode, RoutePlan } from './types/navigation';
 import { routingService } from './services/routingService';
 import { voiceNavigationService } from './services/voiceNavigationService';
 import { eventService } from './services/eventService';
-import { locationSharingService } from './services/locationSharingService';
+import { locationSharingService, parseStaticPinFromSearch } from './services/locationSharingService';
 import { roadClosureService } from './services/roadClosureService';
 import { offlineService } from './services/offlineService';
 import { locationCorrectionService } from './services/locationCorrectionService';
@@ -154,6 +154,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     recenter,
     clearError,
     startTracking,
+    stopTracking,
   } = useGeolocation();
 
   // Device compass / orientation hook
@@ -244,27 +245,51 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     });
   }, []);
 
-  // 4. Handle incoming URL parameters (?share=token and ?qr=locationId)
+  // 4a. Deep Link Handlers: ?share=<token> and ?pin=<lat,lng>
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
 
-    // Meet My Friend: ?share=<token>
+    // Portable Static One-Time Pin: ?pin=lat,lng&exp=...
+    if (params.has('pin')) {
+      const parsedPin = parseStaticPinFromSearch(window.location.search);
+      if (!parsedPin) {
+        showToast('Invalid or malformed shared location pin link', 'warning');
+        return;
+      }
+      setFriendShare(parsedPin);
+      setIsFriendSheetOpen(true);
+      if (parsedPin.revoked || !parsedPin.coords) {
+        showToast('This One-Time Pin link has expired', 'warning');
+      } else {
+        showToast('Showing shared One-Time Location Pin', 'success');
+      }
+      return;
+    }
+
+    // Backend-synced Live GPS or One-Time Pin: ?share=<token>
     const shareToken = params.get('share');
     if (shareToken) {
-      showToast('Connecting to friend live GPS stream...', 'info');
+      let receivedInitialSnapshot = false;
+      showToast('Connecting to shared location link...', 'info');
       const unsub = locationSharingService.subscribeToFriendShare(
         shareToken,
         (friendData) => {
           if (!friendData) {
-            showToast('Location share expired or not found', 'warning');
+            showToast(
+              receivedInitialSnapshot
+                ? 'Location share ended or expired'
+                : 'Location share link is invalid, expired, or not found',
+              'warning'
+            );
             setFriendShare(null);
             return;
           }
+          receivedInitialSnapshot = true;
           setFriendShare(friendData);
           setIsFriendSheetOpen(true);
-          if (friendData.revoked) {
-            showToast(`${friendData.creatorDisplayName} stopped sharing location`, 'warning');
+          if (friendData.revoked || !friendData.coords) {
+            showToast(`${friendData.creatorDisplayName} stopped sharing location or link expired`, 'warning');
           }
         },
         (err) => {
@@ -273,8 +298,12 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       );
       return () => unsub();
     }
+  }, [showToast]);
 
-    // QR Campus Navigation: ?qr=<locationId>
+  // 4b. Handle QR Campus Navigation: ?qr=locationId
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
     const qrParam = params.get('qr');
     if (qrParam) {
       const found = campusLocations.find((l: CampusLocation) => l.id === qrParam.toLowerCase().trim());
@@ -291,12 +320,17 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     }
   }, [campusLocations, showToast]);
 
-  // 5. Update my active broadcasting location as GPS moves
+  // 5. Update my active broadcasting location ONLY for Live GPS mode as GPS moves
   useEffect(() => {
-    if (!activeMyShare || activeMyShare.revoked || !position) return;
+    if (!activeMyShare || activeMyShare.revoked || !activeMyShare.isLive || !position) return;
     const now = Date.now();
     if (new Date(activeMyShare.expiresAt).getTime() <= now) {
+      locationSharingService.revokeShare(activeMyShare.token);
       setActiveMyShare(null);
+      if (!isNavigatingRef.current) {
+        stopTracking();
+      }
+      showToast('Live GPS sharing expired automatically', 'info');
       return;
     }
 
@@ -307,7 +341,33 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       heading: position.coords.heading,
       speed: position.coords.speed
     });
-  }, [activeMyShare, position]);
+  }, [activeMyShare, position, stopTracking, showToast]);
+
+  // 5b. Auto-expiry timer so sharing stops cleanly even while stationary
+  useEffect(() => {
+    if (!activeMyShare || activeMyShare.revoked) return;
+    const remainingMs = new Date(activeMyShare.expiresAt).getTime() - Date.now();
+    if (remainingMs <= 0) {
+      locationSharingService.revokeShare(activeMyShare.token);
+      setActiveMyShare(null);
+      if (activeMyShare.isLive && !isNavigatingRef.current) {
+        stopTracking();
+      }
+      showToast('Location sharing expired and stopped', 'info');
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      locationSharingService.revokeShare(activeMyShare.token);
+      setActiveMyShare(null);
+      if (activeMyShare.isLive && !isNavigatingRef.current) {
+        stopTracking();
+      }
+      showToast('Location sharing expired and stopped', 'info');
+    }, Math.min(remainingMs, 2147483647));
+
+    return () => clearTimeout(timer);
+  }, [activeMyShare, stopTracking, showToast]);
 
   // Filter locations by active category for map pins
   const displayedLocations = useMemo(() => {
@@ -709,6 +769,11 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         return;
       }
 
+      if (!share.coords) {
+        showToast('Shared coordinates are unavailable or expired', 'warning');
+        return;
+      }
+
       const friendDest: CampusLocation = {
         id: `friend_${share.token}`,
         name: `${share.creatorDisplayName} (Friend)`,
@@ -748,7 +813,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   // Dynamic Route Recalculation as Friend Moves in "Meet My Friend" Mode
   const lastFriendRecalc = useRef<number>(0);
   useEffect(() => {
-    if (!isNavigatingToFriend || !friendShare || !position || !isNavigating) return;
+    if (!isNavigatingToFriend || !friendShare || !friendShare.coords || !position || !isNavigating) return;
     const now = Date.now();
     if (now - lastFriendRecalc.current < 10000) return; // 10s throttle
 
@@ -1286,6 +1351,9 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           onStop={async () => {
             await locationSharingService.revokeShare(activeMyShare.token);
             setActiveMyShare(null);
+            if (activeMyShare.isLive && !isNavigating) {
+              stopTracking();
+            }
             showToast('Stopped sharing your location', 'info');
           }}
           onOpenModal={() => setIsShareModalOpen(true)}
@@ -1571,13 +1639,27 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
               }
             : null
         }
+        gpsStatus={geoStatus}
+        gpsError={geoError}
+        gpsWarning={geoWarning}
+        onRequestGps={startTracking}
         activeShare={activeMyShare}
         onShareStarted={(share) => {
           setActiveMyShare(share);
-          showToast('Live location sharing activated', 'success');
+          if (share.isLive) {
+            startTracking();
+          }
+          showToast(
+            share.isLive ? 'Live GPS sharing activated' : 'One-Time Pin link created',
+            'success'
+          );
         }}
         onShareStopped={() => {
+          const wasLive = Boolean(activeMyShare?.isLive);
           setActiveMyShare(null);
+          if (wasLive && !isNavigating) {
+            stopTracking();
+          }
           showToast('Location sharing stopped', 'info');
         }}
       />

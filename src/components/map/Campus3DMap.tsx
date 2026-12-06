@@ -1419,14 +1419,23 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
   ]);
 
   // 7. Live Friend Marker in 3D (Meet My Friend)
+  const lastCenteredFriendToken3DRef = useRef<string | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || styleVersion === 0) return;
 
-    if (!friendShare || friendShare.revoked || new Date(friendShare.expiresAt).getTime() <= Date.now()) {
+    if (
+      !friendShare ||
+      friendShare.revoked ||
+      !friendShare.coords ||
+      new Date(friendShare.expiresAt).getTime() <= Date.now()
+    ) {
       if (friendMarkerRef.current) {
         friendMarkerRef.current.remove();
         friendMarkerRef.current = null;
+      }
+      if (!friendShare) {
+        lastCenteredFriendToken3DRef.current = null;
       }
       return;
     }
@@ -1437,19 +1446,33 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     if (!friendMarkerRef.current) {
       const el = document.createElement('div');
       el.className = 'group cursor-pointer select-none';
-      el.innerHTML = `
-        <div class="transition-transform duration-150 group-hover:scale-125 flex flex-col items-center">
-          <div class="relative flex items-center justify-center">
-            <div class="absolute w-10 h-10 rounded-full bg-emerald-500/40 ${prefersReducedMotion ? '' : 'animate-ping'}"></div>
-            <div class="relative w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-500 border-2 border-white shadow-xl flex items-center justify-center text-white font-extrabold text-xs">
-              ${friendShare.creatorDisplayName.charAt(0).toUpperCase()}
-            </div>
-          </div>
-          <div class="mt-1 px-2 py-0.5 rounded-full bg-slate-900/90 text-white font-bold text-[10px] shadow-md border border-slate-700/60 whitespace-nowrap">
-            ${friendShare.creatorDisplayName} (Friend)
-          </div>
-        </div>
-      `;
+      el.setAttribute('data-testid', 'friend-map-marker');
+
+      const wrap = document.createElement('div');
+      wrap.className = 'transition-transform duration-150 group-hover:scale-125 flex flex-col items-center';
+
+      const ringWrap = document.createElement('div');
+      ringWrap.className = 'relative flex items-center justify-center';
+      if (friendShare.isLive && !prefersReducedMotion) {
+        const pulse = document.createElement('div');
+        pulse.className = 'absolute w-10 h-10 rounded-full bg-emerald-500/40 animate-ping';
+        ringWrap.appendChild(pulse);
+      }
+
+      const avatar = document.createElement('div');
+      avatar.className =
+        'relative w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-500 border-2 border-white shadow-xl flex items-center justify-center text-white font-extrabold text-xs';
+      avatar.textContent = friendShare.creatorDisplayName.charAt(0).toUpperCase();
+      ringWrap.appendChild(avatar);
+
+      const label = document.createElement('div');
+      label.className =
+        'mt-1 px-2 py-0.5 rounded-full bg-slate-900/90 text-white font-bold text-[10px] shadow-md border border-slate-700/60 whitespace-nowrap';
+      label.textContent = `${friendShare.creatorDisplayName} (${friendShare.isLive ? 'Live' : 'Pin'})`;
+
+      wrap.appendChild(ringWrap);
+      wrap.appendChild(label);
+      el.appendChild(wrap);
 
       el.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1464,6 +1487,11 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         .addTo(map);
     } else {
       friendMarkerRef.current.setLngLat(friendLngLat);
+    }
+
+    if (lastCenteredFriendToken3DRef.current !== friendShare.token) {
+      lastCenteredFriendToken3DRef.current = friendShare.token;
+      map.flyTo({ center: friendLngLat, zoom: 17.8, duration: 800 });
     }
   }, [friendShare, onSelectFriend, styleVersion, prefersReducedMotion]);
 

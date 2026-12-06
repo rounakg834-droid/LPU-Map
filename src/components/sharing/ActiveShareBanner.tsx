@@ -38,7 +38,7 @@ export const ActiveShareBanner: React.FC<ActiveShareBannerProps> = ({
           </span>
           <div className="truncate">
             <div className="text-xs font-bold flex items-center gap-1.5 text-emerald-400">
-              <span>Sharing Live Location</span>
+              <span>{share.isLive ? 'Sharing Live GPS' : 'One-Time Pin Active'}</span>
             </div>
             <div className="text-[10px] text-slate-300">
               Expires in {minutesRemaining} min · Tap for link

@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { handleGoogleRoutesHttpRequest } from './server/routesProxyHandler.mjs';
 import { handleValhallaRouteHttpRequest } from './server/valhallaProxyHandler.mjs';
+import { handleSharesHttpRequest } from './server/sharesHandler.mjs';
 
 function campusSyncPlugin(googleRoutesApiKey?: string, valhallaBaseUrl?: string, valhallaTimeoutMs?: string): Plugin {
   const DB_FILE = path.resolve(__dirname, '.campus_events_db.json');
@@ -243,111 +244,14 @@ function campusSyncPlugin(googleRoutesApiKey?: string, valhallaBaseUrl?: string,
           return;
         }
 
-        // 6. GET /api/shares (Get Location Share by token or list)
-        if (url.startsWith('/api/shares') && req.method === 'GET') {
-          const parsedUrl = new URL(url, 'http://localhost');
-          const token = parsedUrl.searchParams.get('token');
-          const db = getDB();
-          if (token) {
-            const found = (db.shares || []).find((s: any) => s.token === token);
-            res.writeHead(200, {
-              'Content-Type': 'application/json',
-              'Access-Control-Allow-Origin': '*'
-            });
-            res.end(JSON.stringify({ success: true, share: found || null }));
-            return;
-          }
-          res.writeHead(200, {
-            'Content-Type': 'application/json',
-            'Access-Control-Allow-Origin': '*'
-          });
-          res.end(JSON.stringify({ success: true, shares: db.shares || [] }));
-          return;
-        }
-
-        // 7. POST /api/shares (Create Location Share)
-        if (url === '/api/shares' && req.method === 'POST') {
-          let body = '';
-          req.on('data', (chunk) => { body += chunk; });
-          req.on('end', () => {
-            try {
-              const { share } = JSON.parse(body);
-              const db = getDB();
-              db.shares = (db.shares || []).filter((s: any) => s.token !== share.token);
-              db.shares.unshift(share);
-              saveDB(db);
-              broadcastSSE('SHARE_MUTATION', { action: 'create', share });
-              res.writeHead(200, {
-                'Content-Type': 'application/json',
-                'Access-Control-Allow-Origin': '*'
-              });
-              res.end(JSON.stringify({ success: true, share }));
-            } catch (err: any) {
-              res.writeHead(400, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ success: false, error: err.message }));
-            }
-          });
-          return;
-        }
-
-        // 8. POST /api/shares/coords (Update Live Coordinates)
-        if (url === '/api/shares/coords' && req.method === 'POST') {
-          let body = '';
-          req.on('data', (chunk) => { body += chunk; });
-          req.on('end', () => {
-            try {
-              const { token, coords } = JSON.parse(body);
-              const db = getDB();
-              let updatedShare = null;
-              db.shares = (db.shares || []).map((s: any) => {
-                if (s.token === token) {
-                  updatedShare = { ...s, coords };
-                  return updatedShare;
-                }
-                return s;
-              });
-              if (updatedShare) {
-                saveDB(db);
-                broadcastSSE('SHARE_MUTATION', { action: 'update_coords', token, coords });
-              }
-              res.writeHead(200, {
-                'Content-Type': 'application/json',
-                'Access-Control-Allow-Origin': '*'
-              });
-              res.end(JSON.stringify({ success: true, updated: Boolean(updatedShare) }));
-            } catch (err: any) {
-              res.writeHead(400, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ success: false, error: err.message }));
-            }
-          });
-          return;
-        }
-
-        // 9. POST /api/shares/revoke (Stop/Revoke Location Share)
-        if (url === '/api/shares/revoke' && req.method === 'POST') {
-          let body = '';
-          req.on('data', (chunk) => { body += chunk; });
-          req.on('end', () => {
-            try {
-              const { token } = JSON.parse(body);
-              const db = getDB();
-              db.shares = (db.shares || []).map((s: any) => {
-                if (s.token === token) {
-                  return { ...s, revoked: true };
-                }
-                return s;
-              });
-              saveDB(db);
-              broadcastSSE('SHARE_MUTATION', { action: 'revoke', token });
-              res.writeHead(200, {
-                'Content-Type': 'application/json',
-                'Access-Control-Allow-Origin': '*'
-              });
-              res.end(JSON.stringify({ success: true, revoked: true }));
-            } catch (err: any) {
-              res.writeHead(400, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ success: false, error: err.message }));
-            }
+        // 6-9. Location Shares (Live GPS & One-Time Pin)
+        if (url.startsWith('/api/shares')) {
+          void handleSharesHttpRequest(req, res, {
+            url,
+            getDB,
+            saveDB,
+            broadcastSSE,
+            allowedOrigin: '*'
           });
           return;
         }

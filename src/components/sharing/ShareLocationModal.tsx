@@ -11,18 +11,28 @@ import {
   StopCircle,
   ExternalLink,
   ShieldCheck,
-  Smartphone
+  Smartphone,
+  RefreshCw,
+  Crosshair,
 } from 'lucide-react';
-import {
-  ShareDurationMinutes,
-  LiveLocationShare
-} from '../../types/locationSharing';
+import { ShareDurationMinutes, LiveLocationShare } from '../../types/locationSharing';
+import { GeolocationStatus } from '../../types/navigation';
 import { locationSharingService } from '../../services/locationSharingService';
 
 interface ShareLocationModalProps {
   isOpen: boolean;
   onClose: () => void;
-  currentCoords: { lat: number; lng: number; accuracy: number; heading?: number | null; speed?: number | null } | null;
+  currentCoords: {
+    lat: number;
+    lng: number;
+    accuracy: number;
+    heading?: number | null;
+    speed?: number | null;
+  } | null;
+  gpsStatus: GeolocationStatus;
+  gpsError: string | null;
+  gpsWarning?: string | null;
+  onRequestGps: () => void;
   onShareStarted: (share: LiveLocationShare) => void;
   onShareStopped: () => void;
   activeShare: LiveLocationShare | null;
@@ -32,16 +42,37 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
   isOpen,
   onClose,
   currentCoords,
+  gpsStatus,
+  gpsError,
+  gpsWarning,
+  onRequestGps,
   onShareStarted,
   onShareStopped,
-  activeShare
+  activeShare,
 }) => {
   const [durationMinutes, setDurationMinutes] = useState<ShareDurationMinutes>(60);
   const [isLive, setIsLive] = useState<boolean>(true);
   const [note, setNote] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
+  const [copiedMessage, setCopiedMessage] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  const capability = locationSharingService.getShareCapability();
+
+  useEffect(() => {
+    if (isOpen && !activeShare && !currentCoords && gpsStatus === 'idle') {
+      onRequestGps();
+    }
+  }, [isOpen, activeShare, currentCoords, gpsStatus, onRequestGps]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setError(null);
+      setStatusNotice(null);
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (copied) {
@@ -50,28 +81,66 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
     }
   }, [copied]);
 
+  useEffect(() => {
+    if (copiedMessage) {
+      const timer = setTimeout(() => setCopiedMessage(false), 2500);
+      return () => clearTimeout(timer);
+    }
+  }, [copiedMessage]);
+
   if (!isOpen) return null;
 
+  const handleSelectMode = (liveMode: boolean) => {
+    setIsLive(liveMode);
+    setError(null);
+    setStatusNotice(null);
+    if (!currentCoords || liveMode) {
+      if (gpsStatus !== 'granted' && gpsStatus !== 'requesting') {
+        onRequestGps();
+      }
+    }
+  };
+
   const handleStartShare = async () => {
+    setError(null);
+    setStatusNotice(null);
+
     if (!currentCoords) {
-      setError('GPS coordinates unavailable. Please enable device location.');
+      onRequestGps();
+      setError(
+        gpsError ||
+          'GPS coordinates have not been captured yet. Allow location access in your browser and tap Retry GPS.'
+      );
+      return;
+    }
+
+    if (isLive && !capability.canLiveShareCrossDevice) {
+      setError(capability.reason || 'Live GPS backend is not configured.');
       return;
     }
 
     try {
       setIsSubmitting(true);
-      setError(null);
       const share = await locationSharingService.createShare(
         {
           durationMinutes,
           isLive,
-          note
+          note,
         },
         currentCoords
       );
       onShareStarted(share);
+
+      const waResult = locationSharingService.openWhatsAppShare(share);
+      if (waResult.opened) {
+        setStatusNotice('WhatsApp opened with your tracking link.');
+      } else {
+        setStatusNotice(
+          'Link created. Your browser blocked automatic popup opening — tap "Share on WhatsApp" below or use Other Apps / Copy.'
+        );
+      }
     } catch (err: any) {
-      setError(err?.message || 'Failed to start location sharing. Please try again.');
+      setError(err?.message || 'Failed to generate location share link. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -81,7 +150,9 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
     if (!activeShare) return;
     try {
       setIsSubmitting(true);
+      setError(null);
       await locationSharingService.revokeShare(activeShare.token);
+      setStatusNotice('Location sharing stopped.');
       onShareStopped();
     } catch (err: any) {
       setError(err?.message || 'Failed to stop sharing.');
@@ -90,47 +161,57 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
     }
   };
 
-  const getShareLink = (token: string) => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://lpunav.in';
-    return `${origin}/?share=${token}`;
-  };
-
-  const handleCopyLink = async (token: string) => {
-    const link = getShareLink(token);
+  const handleCopyText = async (text: string, isFullMessage = false) => {
     try {
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(link);
-        setCopied(true);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        if (isFullMessage) {
+          setCopiedMessage(true);
+          setStatusNotice('WhatsApp message and link copied to clipboard.');
+        } else {
+          setCopied(true);
+          setStatusNotice('Share link copied to clipboard.');
+        }
+      } else {
+        setError('Clipboard API is unavailable in this browser. Copy the link manually from the box above.');
       }
-    } catch (e) {
-      console.warn('Clipboard write failed:', e);
+    } catch {
+      setError('Could not copy to clipboard. Copy the link manually from the box above.');
     }
-  };
-
-  const handleWhatsAppShare = (share: LiveLocationShare) => {
-    const url = locationSharingService.generateWhatsAppShareUrl(share);
-    window.open(url, '_blank');
   };
 
   const handleNativeShare = async (share: LiveLocationShare) => {
-    const link = getShareLink(share.token);
+    const link = locationSharingService.getShareUrl(share);
+    const message = locationSharingService.generateWhatsAppMessage(share);
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'My LPU Live Location',
-          text: `Track my live location on LPU Smart Campus Navigator: ${link}`,
-          url: link
+          title: share.isLive ? 'My Live Campus Location' : 'My Campus Location Pin',
+          text: message,
+          url: link,
         });
-      } catch (err) {
-        console.warn('Native share cancelled:', err);
+        setStatusNotice('Shared via device share menu.');
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          await handleCopyText(message, true);
+        }
       }
     } else {
-      handleCopyLink(share.token);
+      await handleCopyText(message, true);
     }
   };
 
+  const activeShareUrl = activeShare ? locationSharingService.getShareUrl(activeShare) : '';
+  const activeWhatsAppUrl = activeShare ? locationSharingService.generateWhatsAppShareUrl(activeShare) : '';
+  const activeMessage = activeShare ? locationSharingService.generateWhatsAppMessage(activeShare) : '';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="share-location-title"
+    >
       <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[92dvh] overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50/50">
@@ -139,12 +220,16 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
               <Share2 className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-800">Share Campus Location</h2>
-              <p className="text-xs text-slate-500">Private link for friends & WhatsApp</p>
+              <h2 id="share-location-title" className="text-base font-bold text-slate-800">
+                Share Campus Location
+              </h2>
+              <p className="text-xs text-slate-500">Share via WhatsApp link or One-Time Pin</p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close share location modal"
             className="p-1.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
           >
             <X className="w-5 h-5" />
@@ -154,9 +239,34 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
         {/* Content */}
         <div className="p-5 overflow-y-auto space-y-4">
           {error && (
-            <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs">
-              <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-              <span>{error}</span>
+            <div
+              role="alert"
+              className="flex items-start gap-2 p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs"
+            >
+              <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <div className="flex-1 space-y-1.5">
+                <p>{error}</p>
+                {!currentCoords && (
+                  <button
+                    type="button"
+                    onClick={onRequestGps}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 text-white font-semibold text-[11px] hover:bg-red-700 transition"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    Retry GPS
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {statusNotice && !error && (
+            <div
+              role="status"
+              className="flex items-start gap-2 p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs"
+            >
+              <Check className="w-4 h-4 flex-shrink-0 mt-0.5 text-emerald-600" />
+              <span>{statusNotice}</span>
             </div>
           )}
 
@@ -167,32 +277,42 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="relative flex h-3 w-3">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                      {activeShare.isLive && (
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                      )}
                       <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
                     </span>
                     <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-                      Currently Broadcasting
+                      {activeShare.isLive ? 'Live GPS Sharing Active' : 'One-Time Pin Ready'}
                     </span>
                   </div>
                   <span className="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-                    {activeShare.isLive ? 'Live GPS Moving' : 'Fixed Pin'}
+                    {activeShare.isLive ? 'Live Moving' : 'Fixed Pin'}
                   </span>
                 </div>
 
                 <div className="text-xs text-slate-600 space-y-1">
+                  {activeShare.coords && (
+                    <p className="font-mono text-[11px] text-slate-700">
+                      {activeShare.coords.lat.toFixed(6)}, {activeShare.coords.lng.toFixed(6)} (±
+                      {Math.round(activeShare.coords.accuracy)}m)
+                    </p>
+                  )}
                   <p>
                     Expires at:{' '}
                     <span className="font-semibold text-slate-800">
                       {new Date(activeShare.expiresAt).toLocaleTimeString('en-IN', {
                         timeZone: 'Asia/Kolkata',
                         hour: '2-digit',
-                        minute: '2-digit'
+                        minute: '2-digit',
                       })}{' '}
                       IST
                     </span>
                   </p>
                   <p className="text-[11px] text-slate-500">
-                    Your friend will see your real-time moving blue dot and can navigate directly to you.
+                    {activeShare.isLive
+                      ? 'Recipients opening this link see your live updates until stopped or expired.'
+                      : 'Recipients opening this link see this exact pinned location only.'}
                   </p>
                 </div>
 
@@ -201,13 +321,16 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
                   <input
                     type="text"
                     readOnly
-                    value={getShareLink(activeShare.token)}
+                    value={activeShareUrl}
+                    aria-label="Generated share link"
                     className="flex-1 text-xs font-mono text-slate-600 bg-transparent outline-none truncate"
                   />
                   <button
-                    onClick={() => handleCopyLink(activeShare.token)}
+                    type="button"
+                    onClick={() => handleCopyText(activeShareUrl, false)}
                     className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
                     title="Copy Link"
+                    aria-label="Copy share link"
                   >
                     {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
                   </button>
@@ -215,14 +338,19 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
 
                 {/* Action Buttons */}
                 <div className="grid grid-cols-2 gap-2 pt-1">
-                  <button
-                    onClick={() => handleWhatsAppShare(activeShare)}
+                  <a
+                    href={activeWhatsAppUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="share-whatsapp-link"
+                    onClick={() => setStatusNotice('Opening WhatsApp with your location link...')}
                     className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-sm transition-all"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     Share on WhatsApp
-                  </button>
+                  </a>
                   <button
+                    type="button"
                     onClick={() => handleNativeShare(activeShare)}
                     className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs shadow-sm transition-all"
                   >
@@ -230,16 +358,27 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
                     Other Apps
                   </button>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleCopyText(activeMessage, true)}
+                  className="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  {copiedMessage ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedMessage ? 'Copied Full WhatsApp Message' : 'Copy Full WhatsApp Message'}
+                </button>
               </div>
 
               {/* Stop Button */}
               <button
+                type="button"
                 onClick={handleStopShare}
                 disabled={isSubmitting}
+                data-testid="stop-location-share"
                 className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs border border-rose-200 transition-colors"
               >
                 <StopCircle className="w-4 h-4" />
-                Stop Sharing Location Now
+                {activeShare.isLive ? 'Stop Sharing Live Location' : 'Clear Active Pin Session'}
               </button>
             </div>
           ) : (
@@ -249,7 +388,7 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
               <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
                 <button
                   type="button"
-                  onClick={() => setIsLive(true)}
+                  onClick={() => handleSelectMode(true)}
                   className={`flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all ${
                     isLive ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                   }`}
@@ -259,7 +398,7 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsLive(false)}
+                  onClick={() => handleSelectMode(false)}
                   className={`flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all ${
                     !isLive ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                   }`}
@@ -268,6 +407,66 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
                   One-Time Pin
                 </button>
               </div>
+
+              {/* Live GPS Capture Status */}
+              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-semibold text-slate-800">
+                    <Crosshair className="w-3.5 h-3.5 text-blue-600" />
+                    <span>
+                      {currentCoords
+                        ? 'GPS Location Captured'
+                        : gpsStatus === 'requesting'
+                        ? 'Acquiring GPS Location...'
+                        : 'GPS Permission Required'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onRequestGps}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold text-[11px] transition"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${gpsStatus === 'requesting' ? 'animate-spin' : ''}`} />
+                    {currentCoords ? 'Refresh GPS' : 'Enable GPS'}
+                  </button>
+                </div>
+
+                {currentCoords ? (
+                  <p className="font-mono text-[11px] text-emerald-700" data-testid="share-gps-ready">
+                    {currentCoords.lat.toFixed(6)}, {currentCoords.lng.toFixed(6)} (±
+                    {Math.round(currentCoords.accuracy)}m)
+                  </p>
+                ) : gpsError ? (
+                  <p className="text-[11px] text-red-600">{gpsError}</p>
+                ) : (
+                  <p className="text-[11px] text-slate-500">
+                    Browser location permission is needed to capture your exact coordinates.
+                  </p>
+                )}
+
+                {gpsWarning && <p className="text-[11px] text-amber-700">{gpsWarning}</p>}
+              </div>
+
+              {/* Honest Backend Capability Warning for Static Builds */}
+              {isLive && !capability.canLiveShareCrossDevice && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] space-y-2"
+                >
+                  <p className="font-bold">Cross-Device Live GPS Backend Unavailable</p>
+                  <p className="leading-snug">
+                    This static build has no configured Firestore or live share backend (`VITE_FIREBASE_*` or
+                    `VITE_BACKEND_API_URL`), so continuous live updates cannot sync between separate devices.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectMode(false)}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-[11px] transition"
+                  >
+                    Switch to One-Time Pin
+                  </button>
+                </div>
+              )}
 
               {/* Duration Options */}
               <div className="space-y-2">
@@ -279,7 +478,7 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
                   {[
                     { val: 15, label: '15 Minutes', sub: 'Quick meetup' },
                     { val: 60, label: '1 Hour', sub: 'Class/Lunch' },
-                    { val: 480, label: '8 Hours', sub: 'Full day' }
+                    { val: 480, label: '8 Hours', sub: 'Full day' },
                   ].map((dur) => (
                     <button
                       key={dur.val}
@@ -313,34 +512,39 @@ export const ShareLocationModal: React.FC<ShareLocationModalProps> = ({
                 />
               </div>
 
-              {/* Privacy Notice */}
+              {/* Honest Privacy Notice (no false encryption claims) */}
               <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl space-y-1 text-[11px] text-blue-900">
                 <div className="flex items-center gap-1.5 font-bold text-blue-800">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  Privacy & Encryption
+                  Link Access & Expiry Control
                 </div>
                 <p className="text-blue-700 leading-relaxed">
-                  Only friends who have your unique link can track your position. The link self-destructs automatically when the duration expires.
+                  Anyone with this unguessable link can view the shared coordinates until the selected expiry time or
+                  until you tap Stop Sharing.
                 </p>
               </div>
 
               {/* Background GPS Limitation Honesty Note */}
-              <div className="p-2.5 bg-amber-50/70 border border-amber-200 rounded-xl flex items-start gap-2 text-[10px] text-amber-900 leading-snug">
-                <Smartphone className="w-3.5 h-3.5 text-amber-600 flex-shrink-0 mt-0.5" />
-                <p>
-                  <strong>Browser Notice:</strong> Mobile browsers restrict GPS tracking when the screen locks or tab minimizes. Keep this tab open while actively sharing.
-                </p>
-              </div>
+              {isLive && (
+                <div className="p-2.5 bg-amber-50/70 border border-amber-200 rounded-xl flex items-start gap-2 text-[10px] text-amber-900 leading-snug">
+                  <Smartphone className="w-3.5 h-3.5 text-amber-600 flex-shrink-0 mt-0.5" />
+                  <p>
+                    <strong>Browser Notice:</strong> Mobile browsers pause continuous GPS updates when the screen
+                    locks or the tab is backgrounded.
+                  </p>
+                </div>
+              )}
 
-              {/* Start Button */}
+              {/* Generate & Open WhatsApp Button */}
               <button
                 type="button"
                 onClick={handleStartShare}
-                disabled={isSubmitting || !currentCoords}
-                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md shadow-emerald-600/20 disabled:opacity-50 transition-all flex items-center justify-center gap-2"
+                disabled={isSubmitting}
+                data-testid="generate-whatsapp-share"
+                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md shadow-emerald-600/20 disabled:opacity-60 transition-all flex items-center justify-center gap-2"
               >
                 <Share2 className="w-4 h-4" />
-                {isSubmitting ? 'Generating Secure Link...' : 'Generate WhatsApp Share Link'}
+                {isSubmitting ? 'Generating Share Link...' : 'Generate WhatsApp Share Link'}
               </button>
             </div>
           )}

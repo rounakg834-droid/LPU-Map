@@ -18,9 +18,13 @@ interface RouterProps {
 
 const normalizePath = (pathname: string): string => {
   const base = import.meta.env.BASE_URL || '/';
+  const cleanBaseNoSlash = base.endsWith('/') ? base.slice(0, -1) : base;
   if (base !== '/' && pathname.startsWith(base)) {
     const stripped = pathname.slice(base.length - 1);
     return stripped.startsWith('/') ? stripped : `/${stripped}`;
+  }
+  if (cleanBaseNoSlash && pathname === cleanBaseNoSlash) {
+    return '/';
   }
   return pathname;
 };

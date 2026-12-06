@@ -96,6 +96,21 @@ class AuthService {
   }
 
   /**
+   * Ensures a Firebase anonymous auth UID exists when Firebase is configured,
+   * satisfying Firestore security rules for location_shares writes.
+   */
+  public async ensureAnonymousSession(): Promise<string | null> {
+    if (!isFirebaseConfigured || !auth) {
+      return this.currentUser?.uid || null;
+    }
+    if (auth.currentUser) {
+      return auth.currentUser.uid;
+    }
+    const cred = await signInAnonymously(auth);
+    return cred.user.uid;
+  }
+
+  /**
    * Register or sign in a student with required academic details (Non-admin)
    */
   public async signInStudent(details: {

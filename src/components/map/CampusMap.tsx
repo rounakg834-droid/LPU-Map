@@ -159,6 +159,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   const onSelectRouteOptionRef = useRef(onSelectRouteOption);
   onSelectRouteOptionRef.current = onSelectRouteOption;
   const lastFittedPreviewKeyRef = useRef<string | null>(null);
+  const lastCenteredFriendTokenRef = useRef<string | null>(null);
   const onSelectEventRef = useRef(onSelectEvent);
   onSelectEventRef.current = onSelectEvent;
   const onSelectFriendRef = useRef(onSelectFriend);
@@ -1303,45 +1304,66 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     };
   }, [events, selectedEvent, showEvents]);
 
-  // 6. Live Friend Marker
+  // 6. Live Friend / One-Time Pin Marker
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    if (friendMarkerRef.current) {
-      friendMarkerRef.current.remove();
-      friendMarkerRef.current = null;
-    }
+    const isShareInvalid =
+      !friendShare ||
+      friendShare.revoked ||
+      !friendShare.coords ||
+      new Date(friendShare.expiresAt).getTime() <= Date.now();
 
-    if (!friendShare || !friendShare.coords) return;
-
-    const el = document.createElement('div');
-    el.className = 'group pointer-events-auto cursor-pointer select-none';
-    el.innerHTML = `
-      <div class="transition-transform duration-150 group-hover:scale-110 px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold shadow-md border border-white flex items-center gap-1">
-        <span>👤</span>
-        <span>${friendShare.creatorDisplayName}</span>
-      </div>
-    `;
-
-    el.addEventListener('click', (e) => {
-      e.stopPropagation();
-      onSelectFriendRef.current?.();
-    });
-
-    friendMarkerRef.current = new maplibregl.Marker({
-      element: el,
-      anchor: 'center',
-    })
-      .setLngLat([friendShare.coords.lng, friendShare.coords.lat])
-      .addTo(map);
-
-    return () => {
+    if (isShareInvalid || !friendShare.coords) {
       if (friendMarkerRef.current) {
         friendMarkerRef.current.remove();
         friendMarkerRef.current = null;
       }
-    };
+      if (!friendShare) {
+        lastCenteredFriendTokenRef.current = null;
+      }
+      return;
+    }
+
+    const { lat, lng } = friendShare.coords;
+    const friendLngLat: [number, number] = [lng, lat];
+
+    if (!friendMarkerRef.current) {
+      const el = document.createElement('div');
+      el.className = 'group pointer-events-auto cursor-pointer select-none';
+      el.setAttribute('data-testid', 'friend-map-marker');
+
+      const pill = document.createElement('div');
+      pill.className =
+        'transition-transform duration-150 group-hover:scale-110 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow-md border border-white flex items-center gap-1';
+      const iconSpan = document.createElement('span');
+      iconSpan.textContent = friendShare.isLive ? '●' : '📌';
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = `${friendShare.creatorDisplayName} (${friendShare.isLive ? 'Live' : 'Pin'})`;
+      pill.appendChild(iconSpan);
+      pill.appendChild(labelSpan);
+      el.appendChild(pill);
+
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onSelectFriendRef.current?.();
+      });
+
+      friendMarkerRef.current = new maplibregl.Marker({
+        element: el,
+        anchor: 'center',
+      })
+        .setLngLat(friendLngLat)
+        .addTo(map);
+    } else {
+      friendMarkerRef.current.setLngLat(friendLngLat);
+    }
+
+    if (lastCenteredFriendTokenRef.current !== friendShare.token) {
+      lastCenteredFriendTokenRef.current = friendShare.token;
+      map.flyTo({ center: friendLngLat, zoom: 17.5, duration: 700 });
+    }
   }, [friendShare]);
 
   // 7. Road Closures Markers
