@@ -29,13 +29,54 @@ const EMPTY_RESULT = {
   steps: [],
 };
 
+export interface ValhallaRouteOptions {
+  fetchImpl?: typeof fetch;
+  endpointUrl?: string;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  maxRetries?: number;
+  retryBaseDelayMs?: number;
+}
+
+const RETRYABLE_ERROR_CODES = new Set([
+  'VALHALLA_TIMEOUT',
+  'VALHALLA_UNAVAILABLE',
+  'VALHALLA_UPSTREAM_ERROR',
+  'MALFORMED_VALHALLA_RESPONSE',
+]);
+
+async function waitWithAbort(ms: number, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return false;
+  if (ms <= 0) return true;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export class ValhallaService {
   public async calculateRoute(
     origin: Coordinates,
     destination: Coordinates,
     mode: NavigationMode,
-    options: { fetchImpl?: typeof fetch; endpointUrl?: string; timeoutMs?: number } = {}
+    options: ValhallaRouteOptions = {}
   ): Promise<ValhallaRouteResult> {
+    if (options.signal?.aborted) {
+      return {
+        ...EMPTY_RESULT,
+        status: 'ERROR',
+        errorCode: 'REQUEST_CANCELLED',
+        errorMessage: 'Route request was superseded by a newer update.',
+      };
+    }
+
     if (mode === 'wheelchair') {
       return {
         ...EMPTY_RESULT,
@@ -64,9 +105,87 @@ export class ValhallaService {
       };
     }
 
+    const maxRetries = Math.max(0, Math.min(3, options.maxRetries ?? 2));
+    const retryBaseDelayMs = Math.max(25, options.retryBaseDelayMs ?? 250);
+    let lastResult: ValhallaRouteResult = {
+      ...EMPTY_RESULT,
+      status: 'ERROR',
+      errorCode: 'VALHALLA_UNAVAILABLE',
+      errorMessage: 'Valhalla routing is unavailable. The verified campus router remains available.',
+    };
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      if (options.signal?.aborted) {
+        return {
+          ...EMPTY_RESULT,
+          status: 'ERROR',
+          errorCode: 'REQUEST_CANCELLED',
+          errorMessage: 'Route request was superseded by a newer update.',
+        };
+      }
+
+      if (attempt > 0) {
+        const delayMs = retryBaseDelayMs * Math.pow(2, attempt - 1);
+        const resumed = await waitWithAbort(delayMs, options.signal);
+        if (!resumed) {
+          return {
+            ...EMPTY_RESULT,
+            status: 'ERROR',
+            errorCode: 'REQUEST_CANCELLED',
+            errorMessage: 'Route request was superseded by a newer update.',
+          };
+        }
+      }
+
+      const attemptResult = await this.executeSingleAttempt(origin, destination, mode, options, fetchImpl);
+      if (attemptResult.status === 'OK') {
+        return attemptResult;
+      }
+
+      lastResult = attemptResult;
+
+      // Stop immediately on non-transient errors (unsupported mode, unconfigured proxy, ZERO_RESULTS, caller cancel)
+      const isRetryable =
+        attemptResult.status === 'ERROR' &&
+        RETRYABLE_ERROR_CODES.has(attemptResult.errorCode || '') &&
+        !options.signal?.aborted;
+
+      if (!isRetryable) {
+        return attemptResult;
+      }
+    }
+
+    return lastResult;
+  }
+
+  private async executeSingleAttempt(
+    origin: Coordinates,
+    destination: Coordinates,
+    mode: NavigationMode,
+    options: ValhallaRouteOptions,
+    fetchImpl: typeof fetch
+  ): Promise<ValhallaRouteResult> {
     const controller = new AbortController();
     const timeoutMs = Math.max(1000, Math.min(20000, options.timeoutMs || 18000));
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
+    const onExternalAbort = () => controller.abort();
+    if (options.signal) {
+      if (options.signal.aborted) {
+        clearTimeout(timeout);
+        return {
+          ...EMPTY_RESULT,
+          status: 'ERROR',
+          errorCode: 'REQUEST_CANCELLED',
+          errorMessage: 'Route request was superseded by a newer update.',
+        };
+      }
+      options.signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
 
     try {
       const response = await fetchImpl(options.endpointUrl || getApiUrl('/api/valhalla/route'), {
@@ -139,17 +258,26 @@ export class ValhallaService {
       }
 
       return { status: 'OK', pathCoordinates, distanceMeters, durationSeconds, steps };
-    } catch (error: any) {
+    } catch {
+      if (options.signal?.aborted) {
+        return {
+          ...EMPTY_RESULT,
+          status: 'ERROR',
+          errorCode: 'REQUEST_CANCELLED',
+          errorMessage: 'Route request was superseded by a newer update.',
+        };
+      }
       return {
         ...EMPTY_RESULT,
         status: 'ERROR',
-        errorCode: controller.signal.aborted ? 'VALHALLA_TIMEOUT' : 'VALHALLA_UNAVAILABLE',
-        errorMessage: controller.signal.aborted
+        errorCode: timedOut ? 'VALHALLA_TIMEOUT' : 'VALHALLA_UNAVAILABLE',
+        errorMessage: timedOut
           ? 'Valhalla routing timed out. The verified campus router remains available.'
           : 'Valhalla routing is unavailable. The verified campus router remains available.',
       };
     } finally {
       clearTimeout(timeout);
+      options.signal?.removeEventListener('abort', onExternalAbort);
     }
   }
 }

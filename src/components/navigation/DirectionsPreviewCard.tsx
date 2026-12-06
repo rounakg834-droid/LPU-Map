@@ -24,26 +24,32 @@ interface DirectionsPreviewCardProps {
   destination: CampusLocation;
   routePlan: RoutePlan | null;
   isLoading: boolean;
+  searchPhase?: 'idle' | 'searching' | 'fallback';
   selectedMode: NavigationMode;
   onSelectMode: (mode: NavigationMode) => void;
   onStartNavigation: (plan: RoutePlan) => void;
   onClose: () => void;
   originLabel?: string;
   onRetryGps?: () => void;
+  onRetryRoute?: () => void;
 }
 
 export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
   destination,
   routePlan,
   isLoading,
+  searchPhase = 'searching',
   selectedMode,
   onSelectMode,
   onStartNavigation,
   onClose,
   originLabel = 'Your Live Location',
   onRetryGps,
+  onRetryRoute,
 }) => {
   const [showSteps, setShowSteps] = useState(false);
+  const searchingLabel =
+    searchPhase === 'fallback' ? 'Trying another valid route...' : 'Finding best route...';
 
   const getModeIcon = (mode: NavigationMode, className = 'w-4 h-4') => {
     switch (mode) {
@@ -120,13 +126,19 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
         </div>
 
         {/* Route Calculation Summary Card */}
-        {isLoading ? (
+        {isLoading && routePlan?.status !== 'available' ? (
           <div className="py-8 flex flex-col items-center justify-center gap-2 text-slate-500">
             <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
-            <span className="text-xs font-semibold">Calculating fastest verified path...</span>
+            <span className="text-xs font-semibold">{searchingLabel}</span>
           </div>
         ) : routePlan?.status === 'available' ? (
           <div className="space-y-3">
+            {isLoading && (
+              <div className="px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs font-semibold flex items-center gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
+                <span>{searchingLabel}</span>
+              </div>
+            )}
             {/* ETA & Distance Metrics Row */}
             <div className="flex items-baseline justify-between bg-slate-50 dark:bg-slate-800/40 p-3 rounded-2xl border border-slate-100 dark:border-slate-800">
               <div className="flex items-baseline gap-2">
@@ -239,15 +251,26 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
             }`}>
               {routePlan?.unreachableReason || 'No verified route connects to this location in the selected mode.'}
             </p>
-            {routePlan?.requiresGpsPermission && onRetryGps && (
-              <button
-                type="button"
-                onClick={onRetryGps}
-                className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition active:scale-95"
-              >
-                Enable / Retry Live GPS
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {routePlan?.requiresGpsPermission && onRetryGps && (
+                <button
+                  type="button"
+                  onClick={onRetryGps}
+                  className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition active:scale-95"
+                >
+                  Enable / Retry Live GPS
+                </button>
+              )}
+              {onRetryRoute && (
+                <button
+                  type="button"
+                  onClick={onRetryRoute}
+                  className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-bold shadow-sm transition active:scale-95"
+                >
+                  Retry Route
+                </button>
+              )}
+            </div>
           </div>
         )}
 

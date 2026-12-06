@@ -495,6 +495,115 @@ export class RoutingService implements IRoutingService {
     return bestNode;
   }
 
+  private isEdgePermittedForMode(edge: CampusGraphEdge, mode: NavigationMode): boolean {
+    if (!edge.allowedModes.includes(mode)) return false;
+    if (mode === 'wheelchair') {
+      if (!edge.isWheelchairAccessible) return false;
+      if (edge.surface === 'gravel' || edge.surface === 'unpaved') return false;
+      if (edge.highwayType === 'steps') return false;
+    } else if (mode === 'car') {
+      if (edge.category === 'pedestrian_walkway' || edge.category === 'footpath' || edge.highwayType === 'steps') {
+        return false;
+      }
+      if (edge.isRestrictedVehicle) return false;
+    } else if (mode === 'bike') {
+      if (edge.highwayType === 'steps') return false;
+    }
+    return true;
+  }
+
+  /**
+   * Returns ordered candidate road/footway snap points within maxSnapRadiusMeters,
+   * prioritizing Main Campus Network (componentId === 1) candidates so disconnected stubs
+   * do not hide reachable campus pathways.
+   */
+  public findCandidateSnapPoints(
+    coords: Coordinates,
+    mode: NavigationMode = 'walking',
+    maxSnapRadiusMeters = 220,
+    maxCandidates = 6
+  ): Array<{
+    snappedPoint: Coordinates;
+    nearestNode: CampusGraphNode;
+    edge: CampusGraphEdge;
+    distanceMeters: number;
+    segmentIndex: number;
+    fraction: number;
+  }> {
+    type SnapCandidate = {
+      snappedPoint: Coordinates;
+      nearestNode: CampusGraphNode;
+      edge: CampusGraphEdge;
+      distanceMeters: number;
+      segmentIndex: number;
+      fraction: number;
+    };
+
+    const nodes = this.graph.nodes;
+    const activeClosures = roadClosureService.getActiveClosures?.() || [];
+    const bestByNodeId = new Map<string, SnapCandidate>();
+
+    for (const edge of this.graph.edges) {
+      if (!this.isEdgePermittedForMode(edge, mode)) continue;
+
+      const isClosed = activeClosures.some(
+        (c) =>
+          (c.edgeId && c.edgeId === edge.id) ||
+          (c.nodeA === edge.from && c.nodeB === edge.to) ||
+          (c.nodeA === edge.to && c.nodeB === edge.from)
+      );
+      if (isClosed) continue;
+
+      const polyline =
+        edge.geometry && edge.geometry.length >= 2
+          ? edge.geometry
+          : ([nodes[edge.from]?.coords, ...(edge.waypoints || []), nodes[edge.to]?.coords].filter(Boolean) as Coordinates[]);
+
+      if (polyline.length < 2) continue;
+
+      for (let i = 0; i < polyline.length - 1; i++) {
+        const segA = polyline[i];
+        const segB = polyline[i + 1];
+        const { point: proj, distanceMeters, fraction } = this.getClosestPointOnSegment(coords, segA, segB);
+        if (distanceMeters > maxSnapRadiusMeters) continue;
+
+        const fromNode = nodes[edge.from];
+        const toNode = nodes[edge.to];
+        const distToFrom = fromNode ? this.calculateStraightLineMeters(proj, fromNode.coords) : Infinity;
+        const distToTo = toNode ? this.calculateStraightLineMeters(proj, toNode.coords) : Infinity;
+        const endpoints = distToTo < distToFrom ? [toNode, fromNode] : [fromNode, toNode];
+
+        for (const candidateNode of endpoints) {
+          if (!candidateNode) continue;
+          const roundedDist = Math.round(distanceMeters);
+          const existing = bestByNodeId.get(candidateNode.id);
+          if (!existing || roundedDist < existing.distanceMeters) {
+            bestByNodeId.set(candidateNode.id, {
+              snappedPoint: proj,
+              nearestNode: candidateNode,
+              edge,
+              distanceMeters: roundedDist,
+              segmentIndex: i,
+              fraction,
+            });
+          }
+        }
+      }
+    }
+
+    const sorted = Array.from(bestByNodeId.values()).sort((a, b) => {
+      const aComp = a.nearestNode.componentId === 1 ? 0 : 1;
+      const bComp = b.nearestNode.componentId === 1 ? 0 : 1;
+      if (aComp !== bComp) return aComp - bComp;
+      const aCollides = a.edge.buildingCollision?.collides ? 1 : 0;
+      const bCollides = b.edge.buildingCollision?.collides ? 1 : 0;
+      if (aCollides !== bCollides) return aCollides - bCollides;
+      return a.distanceMeters - b.distanceMeters;
+    });
+
+    return sorted.slice(0, maxCandidates);
+  }
+
   /**
    * Snaps a geographic coordinate to the nearest walkable road or footpath segment
    * using point-to-segment orthogonal projection rather than just selecting nearest graph node.
@@ -511,60 +620,8 @@ export class RoutingService implements IRoutingService {
     segmentIndex: number;
     fraction: number;
   } | null {
-    let bestMatch: {
-      snappedPoint: Coordinates;
-      nearestNode: CampusGraphNode;
-      edge: CampusGraphEdge;
-      distanceMeters: number;
-      segmentIndex: number;
-      fraction: number;
-    } | null = null;
-    let minDistance = Infinity;
-
-    const nodes = this.graph.nodes;
-
-    for (const edge of this.graph.edges) {
-      if (!edge.allowedModes.includes(mode)) continue;
-
-      const polyline =
-        edge.geometry && edge.geometry.length >= 2
-          ? edge.geometry
-          : ([nodes[edge.from]?.coords, ...(edge.waypoints || []), nodes[edge.to]?.coords].filter(Boolean) as Coordinates[]);
-
-      if (polyline.length < 2) continue;
-
-      for (let i = 0; i < polyline.length - 1; i++) {
-        const segA = polyline[i];
-        const segB = polyline[i + 1];
-        const { point: proj, distanceMeters, fraction } = this.getClosestPointOnSegment(coords, segA, segB);
-
-        if (distanceMeters < minDistance) {
-          minDistance = distanceMeters;
-          const fromNode = nodes[edge.from];
-          const toNode = nodes[edge.to];
-          const distToFrom = fromNode ? this.calculateStraightLineMeters(proj, fromNode.coords) : Infinity;
-          const distToTo = toNode ? this.calculateStraightLineMeters(proj, toNode.coords) : Infinity;
-          const chosenNode = distToTo < distToFrom ? toNode : fromNode;
-
-          if (chosenNode) {
-            bestMatch = {
-              snappedPoint: proj,
-              nearestNode: chosenNode,
-              edge,
-              distanceMeters: Math.round(distanceMeters),
-              segmentIndex: i,
-              fraction,
-            };
-          }
-        }
-      }
-    }
-
-    if (bestMatch && bestMatch.distanceMeters <= maxSnapRadiusMeters) {
-      return bestMatch;
-    }
-
-    return null;
+    const candidates = this.findCandidateSnapPoints(coords, mode, maxSnapRadiusMeters, 1);
+    return candidates[0] || null;
   }
 
   /**
@@ -599,12 +656,13 @@ export class RoutingService implements IRoutingService {
     startNodeId: string,
     endNodeId: string,
     mode: NavigationMode,
-    penalizedEdgeIds?: Set<string>
+    penalizedEdgeIds?: Set<string>,
+    excludedEdgeIds?: Set<string>
   ): { path: CampusGraphNode[]; edges: CampusGraphEdge[]; distance: number; closuresAvoided?: string[] } | null {
     const nodes = this.graph.nodes;
     if (!nodes[startNodeId] || !nodes[endNodeId]) return null;
 
-    const activeClosures = roadClosureService.getActiveClosures();
+    const activeClosures = roadClosureService.getActiveClosures?.() || [];
     const endCoords = nodes[endNodeId].coords;
 
     type PrevEntry = { nodeId: string; edge: CampusGraphEdge } | null;
@@ -668,29 +726,12 @@ export class RoutingService implements IRoutingService {
 
       for (const edge of outgoingEdges) {
         if (closedSet.has(edge.to)) continue;
+        if (excludedEdgeIds && (excludedEdgeIds.has(edge.id) || excludedEdgeIds.has(edge.id.replace(/_(fwd|rev)$/, '')))) {
+          continue;
+        }
 
         // Mode constraint checks
-        if (!edge.allowedModes.includes(mode)) continue;
-
-        if (mode === 'wheelchair') {
-          // Strict requirement: Never classify unknown wheelchair accessibility as confirmed safe
-          if (!edge.isWheelchairAccessible) continue;
-          if (edge.surface === 'gravel' || edge.surface === 'unpaved') continue;
-          if (edge.highwayType === 'steps') continue;
-        }
-
-        if (mode === 'car') {
-          // Car barred from pedestrian-only paths and steps
-          if (edge.category === 'pedestrian_walkway' || edge.category === 'footpath' || edge.highwayType === 'steps') {
-            continue;
-          }
-          if (edge.isRestrictedVehicle) continue;
-        }
-
-        if (mode === 'bike') {
-          // Bike barred from steps
-          if (edge.highwayType === 'steps') continue;
-        }
+        if (!this.isEdgePermittedForMode(edge, mode)) continue;
 
         // Road closure check
         const isClosed = activeClosures.some(
@@ -769,20 +810,43 @@ export class RoutingService implements IRoutingService {
     pathNodes: CampusGraphNode[],
     edges: CampusGraphEdge[],
     destination: CampusLocation,
-    speedMps: number
+    speedMps: number,
+    fallbackCoords?: Coordinates[],
+    fallbackDistanceMeters?: number,
+    fallbackPathName?: string
   ): TurnInstruction[] {
     if (pathNodes.length < 2) {
-      return [
-        {
+      const hasSegment = fallbackCoords && fallbackCoords.length >= 2 && (fallbackDistanceMeters ?? 0) > 0;
+      const startPt = hasSegment ? fallbackCoords[0] : (destination.coordinates || pathNodes[0].coords);
+      const endPt = hasSegment ? fallbackCoords[fallbackCoords.length - 1] : (destination.coordinates || pathNodes[0].coords);
+      const roadName = fallbackPathName || 'Campus Pathway';
+      const steps: TurnInstruction[] = [];
+
+      if (hasSegment) {
+        const cardinal = this.getCardinalDirection(this.getBearing(startPt, endPt));
+        const dist = Math.max(1, Math.round(fallbackDistanceMeters!));
+        steps.push({
           id: 'inst_0',
-          instruction: `Arrive at ${destination.name}`,
-          maneuver: 'arrive',
-          distanceMeters: 0,
-          durationSeconds: 0,
-          coordinates: destination.coordinates || pathNodes[0].coords,
-          pathName: 'Destination Entrance',
-        },
-      ];
+          instruction: `Head ${cardinal} on ${roadName}`,
+          maneuver: 'depart',
+          distanceMeters: dist,
+          durationSeconds: Math.max(1, Math.round(dist / speedMps)),
+          coordinates: startPt,
+          pathName: roadName,
+        });
+      }
+
+      steps.push({
+        id: `inst_${steps.length}`,
+        instruction: `Arrive at ${destination.shortName || destination.name}`,
+        maneuver: 'arrive',
+        distanceMeters: 0,
+        durationSeconds: 0,
+        coordinates: endPt,
+        pathName: destination.shortName || destination.name,
+      });
+
+      return steps;
     }
 
     const instructions: TurnInstruction[] = [];
@@ -901,14 +965,34 @@ export class RoutingService implements IRoutingService {
   }
 
   /**
-   * Main Route Calculation API (Supports Campus Dijkstra Graph & Google Directions Engine)
+   * Main Route Calculation API (Supports Valhalla Primary Routing, Multi-Candidate Recovery & Campus Graph Fallback)
    */
   public async calculateRoute(
     origin: Coordinates | null,
     destination: CampusLocation,
     mode: NavigationMode,
-    preferEngine?: 'campus' | 'google' | 'valhalla'
+    preferEngine?: 'campus' | 'google' | 'valhalla',
+    options?: {
+      signal?: AbortSignal;
+      onPhaseChange?: (phase: 'searching' | 'fallback') => void;
+    }
   ): Promise<RoutePlan> {
+    if (options?.signal?.aborted) {
+      return {
+        origin,
+        destination,
+        mode,
+        status: 'error',
+        errorCode: 'REQUEST_CANCELLED',
+        distanceMeters: 0,
+        estimatedTimeMinutes: 0,
+        pathCoordinates: [],
+        instructions: [],
+        isVerifiedRoute: false,
+        unreachableReason: 'Route calculation was cancelled by a newer request.',
+      };
+    }
+
     if (!destination.coordinates) {
       return {
         origin,
@@ -924,6 +1008,8 @@ export class RoutingService implements IRoutingService {
       };
     }
 
+    options?.onPhaseChange?.('searching');
+
     // Prefer Google Routes API (v2 Compute Routes via backend proxy) whenever selected:
     // Strictly preserves Google error / unavailable states and NEVER falls back silently to approximate routes
     // or draws a fake straight-line route labeled as Google.
@@ -938,22 +1024,30 @@ export class RoutingService implements IRoutingService {
         return this.calculateCampusGraphRoute(origin, destination, mode);
       }
 
-      const valhallaPlan = await this.calculateValhallaRoute(origin, destination, mode);
+      options?.onPhaseChange?.('searching');
+      const valhallaPlan = await this.calculateValhallaRoute(origin, destination, mode, options);
+      if (valhallaPlan.errorCode === 'REQUEST_CANCELLED' || options?.signal?.aborted) {
+        return valhallaPlan;
+      }
       if (valhallaPlan.status === 'available' || !origin) {
         return valhallaPlan;
       }
 
+      options?.onPhaseChange?.('fallback');
       const campusPlan = await this.calculateCampusGraphRoute(origin, destination, mode);
       const fallbackNote = valhallaPlan.errorCode === 'UNSUPPORTED_MODE'
         ? 'Valhalla does not support verified wheelchair routing; using the verified campus graph.'
         : `Valhalla unavailable (${valhallaPlan.errorCode || 'no route'}); using the verified campus graph fallback.`;
       return {
         ...campusPlan,
+        errorCode: campusPlan.status === 'available' ? undefined : (campusPlan.errorCode || valhallaPlan.errorCode),
         notes: [campusPlan.notes, fallbackNote, campusPlan.status === 'available' ? '' : valhallaPlan.unreachableReason]
           .filter(Boolean)
           .join(' '),
       };
     }
+
+    options?.onPhaseChange?.('searching');
 
     // 0. Immediate Arrival Check (Fixes BH-1 794m bug when standing at gate in campus graph mode)
     const targetCoord = destination.entranceCoordinates || destination.coordinates;
@@ -998,7 +1092,11 @@ export class RoutingService implements IRoutingService {
       return campusPlan;
     }
 
-    const valhallaPlan = await this.calculateValhallaRoute(origin, destination, mode);
+    options?.onPhaseChange?.('fallback');
+    const valhallaPlan = await this.calculateValhallaRoute(origin, destination, mode, options);
+    if (valhallaPlan.errorCode === 'REQUEST_CANCELLED' || options?.signal?.aborted) {
+      return valhallaPlan;
+    }
     if (valhallaPlan.status === 'available') {
       return valhallaPlan;
     }
@@ -1048,7 +1146,11 @@ export class RoutingService implements IRoutingService {
   public async calculateValhallaRoute(
     origin: Coordinates | null,
     destination: CampusLocation,
-    mode: NavigationMode
+    mode: NavigationMode,
+    options?: {
+      signal?: AbortSignal;
+      onPhaseChange?: (phase: 'searching' | 'fallback') => void;
+    }
   ): Promise<RoutePlan> {
     const target = destination.entranceCoordinates || destination.coordinates;
     if (!origin || !target) {
@@ -1071,14 +1173,61 @@ export class RoutingService implements IRoutingService {
       };
     }
 
-    const result = await valhallaService.calculateRoute(origin, target, mode);
+    let result = await valhallaService.calculateRoute(origin, target, mode, {
+      signal: options?.signal,
+    });
+
+    // If Valhalla returned ZERO_RESULTS (e.g. raw origin/destination snapped to a disconnected OSM stub),
+    // retry with verified Main Campus Network (Component 1) snapped road-access points before failing over.
+    if (result.status === 'ZERO_RESULTS' && !options?.signal?.aborted) {
+      const connectedOriginSnaps = this.findCandidateSnapPoints(origin, mode, 160, 4).filter(
+        (c) => c.nearestNode.componentId === 1
+      );
+      const destSnapRadius = destination.entranceCoordinates ? 60 : 160;
+      const connectedDestSnaps = this.findCandidateSnapPoints(target, mode, destSnapRadius, 4).filter(
+        (c) => c.nearestNode.componentId === 1
+      );
+
+      const distinctOriginAlts = [
+        ...connectedOriginSnaps.map((c) => c.snappedPoint),
+        ...connectedOriginSnaps.map((c) => c.nearestNode.coords),
+      ].filter((pt) => this.calculateStraightLineMeters(origin, pt) >= 6);
+
+      const distinctDestAlts = [
+        ...connectedDestSnaps.map((c) => c.snappedPoint),
+        ...connectedDestSnaps.map((c) => c.nearestNode.coords),
+      ].filter((pt) => this.calculateStraightLineMeters(target, pt) >= 6);
+
+      const altPairs: Array<[Coordinates, Coordinates]> = [];
+      if (distinctOriginAlts[0]) {
+        altPairs.push([distinctOriginAlts[0], distinctDestAlts[0] || target]);
+      }
+      if (distinctDestAlts[0] && distinctDestAlts[0] !== target && !distinctOriginAlts[0]) {
+        altPairs.push([origin, distinctDestAlts[0]]);
+      }
+
+      for (const [altOrigin, altTarget] of altPairs.slice(0, 2)) {
+        if (options?.signal?.aborted) break;
+        options?.onPhaseChange?.('fallback');
+        const snapRetry = await valhallaService.calculateRoute(altOrigin, altTarget, mode, {
+          signal: options?.signal,
+          maxRetries: 1,
+        });
+        if (snapRetry.status === 'OK' || snapRetry.errorCode === 'REQUEST_CANCELLED') {
+          result = snapRetry;
+          break;
+        }
+      }
+    }
+
     if (result.status !== 'OK' || result.pathCoordinates.length < 2) {
       const unsupported = result.status === 'UNSUPPORTED_MODE';
+      const cancelled = result.errorCode === 'REQUEST_CANCELLED';
       return {
         origin,
         destination,
         mode,
-        status: result.status === 'ZERO_RESULTS' || unsupported ? 'unavailable' : 'error',
+        status: cancelled ? 'error' : (result.status === 'ZERO_RESULTS' || unsupported ? 'unavailable' : 'error'),
         sourceEngine: 'valhalla',
         errorCode: result.errorCode,
         distanceMeters: 0,
@@ -1303,15 +1452,45 @@ export class RoutingService implements IRoutingService {
 
     // Snap origin to nearest walkable road segment using point-to-segment orthogonal projection
     const snappedOrigin = this.snapPointToWalkableNetwork(effectiveOrigin, mode);
-    const startNode = snappedOrigin ? snappedOrigin.nearestNode : this.findNearestNode(effectiveOrigin, mode);
+    const startSnapCandidates = this.findCandidateSnapPoints(effectiveOrigin, mode, 280, 6);
+    const fallbackStartNode = this.findNearestNode(effectiveOrigin, mode);
+    const startPool: Array<{
+      node: CampusGraphNode;
+      snap: typeof snappedOrigin;
+    }> = startSnapCandidates.map((s) => ({ node: s.nearestNode, snap: s }));
+    if (snappedOrigin && !startPool.some((p) => p.node.id === snappedOrigin.nearestNode.id)) {
+      startPool.unshift({ node: snappedOrigin.nearestNode, snap: snappedOrigin });
+    }
+    if (fallbackStartNode && !startPool.some((p) => p.node.id === fallbackStartNode.id)) {
+      startPool.push({ node: fallbackStartNode, snap: null });
+    }
+
     const destTargetCoord = destination.entranceCoordinates || destination.coordinates;
+    const destSnapRadius = destination.entranceCoordinates ? 120 : 250;
+    const destSnapCandidates =
+      destTargetCoord
+        ? this.findCandidateSnapPoints(destTargetCoord, mode, destSnapRadius, 6)
+        : [];
     const snappedDest =
       !destination.entranceCoordinates && destTargetCoord
-        ? this.snapPointToWalkableNetwork(destTargetCoord, mode, 150)
+        ? destSnapCandidates[0] || this.snapPointToWalkableNetwork(destTargetCoord, mode, 150)
         : null;
-    const destNode =
-      (snappedDest && snappedDest.nearestNode.componentId === 1 ? snappedDest.nearestNode : null) ||
-      this.findNodeForLocation(destination);
+    const fallbackDestNode = this.findNodeForLocation(destination);
+    const destPool: Array<{
+      node: CampusGraphNode;
+      snap: typeof snappedDest;
+    }> = [];
+    for (const s of destSnapCandidates) {
+      if (!destPool.some((p) => p.node.id === s.nearestNode.id)) {
+        destPool.push({ node: s.nearestNode, snap: destination.entranceCoordinates ? null : s });
+      }
+    }
+    if (fallbackDestNode && !destPool.some((p) => p.node.id === fallbackDestNode.id)) {
+      destPool.push({ node: fallbackDestNode, snap: null });
+    }
+
+    const startNode = startPool[0]?.node || null;
+    const destNode = destPool[0]?.node || null;
 
     if (!destNode || !startNode) {
       return {
@@ -1319,6 +1498,7 @@ export class RoutingService implements IRoutingService {
         destination,
         mode,
         status: 'error',
+        errorCode: 'GRAPH_DISCONNECTED',
         distanceMeters: 0,
         estimatedTimeMinutes: 0,
         pathCoordinates: [],
@@ -1331,10 +1511,12 @@ export class RoutingService implements IRoutingService {
     // Real connectivity validation for candidate locations awaiting physical entrance confirmation
     // (LPU Main Gate, Sh. Baldevraj Mittal Auditorium, Uni Health Center):
     // Route along the verified campus network to the nearest verified road access point; never fabricate entrance shortcuts.
+    const hasConnectedDest = destPool.some((d) => d.node.componentId === 1);
     if (
       (destination.id === 'lpu-main-gate' ||
         destination.id === 'baldevraj-mittal-auditorium' ||
         destination.id === 'uni-health-center') &&
+      !hasConnectedDest &&
       destNode.componentId !== 1
     ) {
       return {
@@ -1342,6 +1524,7 @@ export class RoutingService implements IRoutingService {
         destination,
         mode,
         status: 'unavailable',
+        errorCode: 'GRAPH_DISCONNECTED',
         distanceMeters: 0,
         estimatedTimeMinutes: 0,
         pathCoordinates: [],
@@ -1413,7 +1596,7 @@ export class RoutingService implements IRoutingService {
 
     // Car mode handling:
     // Cars are restricted from entering pedestrian-only academic boulevards (Block 34, 36, Library, etc.)
-    let targetNodeId = destNode.id;
+    let fixedParkingTargetId: string | null = null;
     let carNotice: string | undefined;
 
     if (mode === 'car') {
@@ -1445,207 +1628,330 @@ export class RoutingService implements IRoutingService {
           }
         }
 
-        targetNodeId = bestParkingId;
+        fixedParkingTargetId = bestParkingId;
         const parkingName = this.graph.nodes[bestParkingId]?.name || 'Gate 1 Visitor Parking Bay';
         carNotice = `Private vehicles are prohibited inside central academic corridors. Route calculated to nearest parking: ${parkingName}.`;
       }
     }
 
-    // Run graph search
-    const pathResult = this.findShortestPath(startNode.id, targetNodeId, mode);
+    const effectiveDestCandidates = fixedParkingTargetId
+      ? [{ node: this.graph.nodes[fixedParkingTargetId] || destNode, snap: null }]
+      : destPool;
 
-    if (!pathResult) {
-      const activeClosures = roadClosureService.getActiveClosures();
-      let failureReason = `Verified route unavailable: No permitted ${mode} pathway connects these two campus points on the verified network.`;
-      if (activeClosures.length > 0) {
-        failureReason = `Verified route unavailable: Pathway closed due to active campus road maintenance: ${activeClosures
-          .map((c) => c.title)
-          .join(', ')}.`;
+    // Multi-candidate recovery search: try ordered connected (start, dest) pairs and collision bypasses
+    const candidatePairs: Array<{
+      startCand: { node: CampusGraphNode; snap: typeof snappedOrigin };
+      destCand: { node: CampusGraphNode; snap: typeof snappedDest };
+      score: number;
+    }> = [];
+
+    for (const startCand of startPool) {
+      for (const destCand of effectiveDestCandidates) {
+        if (
+          startCand.node.componentId &&
+          destCand.node.componentId &&
+          startCand.node.componentId !== destCand.node.componentId
+        ) {
+          continue;
+        }
+        const compPenalty = startCand.node.componentId === 1 && destCand.node.componentId === 1 ? 0 : 1000;
+        const directSeparation =
+          destTargetCoord ? this.calculateStraightLineMeters(effectiveOrigin, destTargetCoord) : 0;
+        const sameNodePenalty =
+          directSeparation > 35 && startCand.node.id === destCand.node.id ? 250 : 0;
+        const distPenalty = (startCand.snap?.distanceMeters ?? 60) + (destCand.snap?.distanceMeters ?? 60);
+        candidatePairs.push({
+          startCand,
+          destCand,
+          score: compPenalty + sameNodePenalty + distPenalty,
+        });
       }
-
-      return {
-        origin: effectiveOrigin,
-        destination,
-        mode,
-        status: 'unavailable',
-        distanceMeters: 0,
-        estimatedTimeMinutes: 0,
-        pathCoordinates: [],
-        instructions: [],
-        isVerifiedRoute: false,
-        unreachableReason: failureReason,
-        roadClosureNotice:
-          activeClosures.length > 0
-            ? `Campus pathway closed: ${activeClosures.map((c) => c.segmentDescription).join(', ')}`
-            : undefined,
-      };
     }
+
+    // Include cross-component fallback only if all pairs had component metadata mismatch
+    if (candidatePairs.length === 0 && startPool[0] && effectiveDestCandidates[0]) {
+      candidatePairs.push({
+        startCand: startPool[0],
+        destCand: effectiveDestCandidates[0],
+        score: 9999,
+      });
+    }
+
+    candidatePairs.sort((a, b) => a.score - b.score);
 
     const modeConfig = NAVIGATION_MODES.find((m) => m.id === mode);
     const speedKmh = modeConfig?.speedKmh || 4.5;
     const speedMps = (speedKmh * 1000) / 3600;
-    const totalDistance = pathResult.distance + (snappedOrigin ? Math.min(snappedOrigin.distanceMeters, 60) : 0);
+    const activeClosures = roadClosureService.getActiveClosures?.() || [];
+    let lastCollisionName: string | null = null;
+    let foundAnyConnectedPath = false;
 
-    // Compile exact road path coordinates: concatenate edge.geometry for all path edges
-    const compiledCoords: Coordinates[] = [];
+    const maxPairAttempts = Math.min(10, candidatePairs.length);
+    for (let pairIdx = 0; pairIdx < maxPairAttempts; pairIdx++) {
+      const { startCand, destCand } = candidatePairs[pairIdx];
+      const candStartNode = startCand.node;
+      const candDestNode = destCand.node;
+      const targetNodeId = fixedParkingTargetId || candDestNode.id;
+      const candSnappedOrigin = startCand.snap;
+      const candSnappedDest = fixedParkingTargetId ? null : destCand.snap;
 
-    // Approach connector from origin to path start (using point-to-segment orthogonal snap if available)
-    if (snappedOrigin && snappedOrigin.distanceMeters > 0 && snappedOrigin.distanceMeters <= 60) {
-      const colCheck = routeQualityService.checkSegmentBuildingCollision(effectiveOrigin, snappedOrigin.snappedPoint);
-      if (!colCheck.collides) {
-        compiledCoords.push(effectiveOrigin);
-        compiledCoords.push(snappedOrigin.snappedPoint);
-      } else {
-        compiledCoords.push(pathResult.path[0].coords);
-      }
-    } else {
-      const distToStart = this.calculateStraightLineMeters(effectiveOrigin, pathResult.path[0].coords);
-      if (distToStart > 0 && distToStart <= 35) {
-        const colCheck = routeQualityService.checkSegmentBuildingCollision(effectiveOrigin, pathResult.path[0].coords);
-        if (!colCheck.collides) {
-          compiledCoords.push(effectiveOrigin);
-        }
-      }
-    }
+      const excludedEdgeIds = new Set<string>();
+      for (let collisionPass = 0; collisionPass < 3; collisionPass++) {
+        const pathResult = this.findShortestPath(
+          candStartNode.id,
+          targetNodeId,
+          mode,
+          undefined,
+          excludedEdgeIds.size > 0 ? excludedEdgeIds : undefined
+        );
+        if (!pathResult) break;
 
-    for (let i = 0; i < pathResult.edges.length; i++) {
-      const edge = pathResult.edges[i];
-      const edgeGeometry = edge.geometry && edge.geometry.length > 0
-        ? edge.geometry
-        : [this.graph.nodes[edge.from].coords, this.graph.nodes[edge.to].coords];
+        foundAnyConnectedPath = true;
+        const totalDistance =
+          pathResult.distance + (candSnappedOrigin ? Math.min(candSnappedOrigin.distanceMeters, 60) : 0);
 
-      for (let j = 0; j < edgeGeometry.length; j++) {
-        const pt = edgeGeometry[j];
-        const last = compiledCoords[compiledCoords.length - 1];
-        if (
-          !last ||
-          Math.abs(last.lat - pt.lat) > 1e-6 ||
-          Math.abs(last.lng - pt.lng) > 1e-6
-        ) {
-          compiledCoords.push(pt);
-        }
-      }
-    }
+        // Compile exact road path coordinates: concatenate edge.geometry for all path edges
+        const compiledCoords: Coordinates[] = [];
 
-    // Extend along the real mapped road/footpath segment to the closest snapped access point (no building shortcuts)
-    let extraDestRoadMeters = 0;
-    if (
-      snappedDest &&
-      snappedDest.nearestNode.componentId === 1 &&
-      targetNodeId === destNode.id &&
-      snappedDest.edge.geometry &&
-      snappedDest.edge.geometry.length >= 2 &&
-      !pathResult.edges.some((e) => e.id === snappedDest.edge.id)
-    ) {
-      const segGeom = snappedDest.edge.geometry;
-      const destApproachPts: Coordinates[] =
-        snappedDest.edge.from === destNode.id
-          ? [...segGeom.slice(0, snappedDest.segmentIndex + 1), snappedDest.snappedPoint]
-          : snappedDest.edge.to === destNode.id
-          ? [...segGeom.slice(snappedDest.segmentIndex + 1).reverse(), snappedDest.snappedPoint]
-          : [];
-
-      for (const pt of destApproachPts) {
-        const last = compiledCoords[compiledCoords.length - 1];
-        if (!last || Math.abs(last.lat - pt.lat) > 1e-6 || Math.abs(last.lng - pt.lng) > 1e-6) {
-          if (last) {
-            extraDestRoadMeters += Math.round(this.calculateStraightLineMeters(last, pt));
+        if (candSnappedOrigin && candSnappedOrigin.distanceMeters > 0 && candSnappedOrigin.distanceMeters <= 60) {
+          const colCheck = routeQualityService.checkSegmentBuildingCollision(
+            effectiveOrigin,
+            candSnappedOrigin.snappedPoint
+          );
+          if (!colCheck.collides) {
+            compiledCoords.push(effectiveOrigin);
+            compiledCoords.push(candSnappedOrigin.snappedPoint);
+          } else {
+            compiledCoords.push(pathResult.path[0].coords);
           }
-          compiledCoords.push(pt);
-        }
-      }
-    }
-
-    // Only attempt direct arrival segment if entrance is confirmed; if pending verification, keep route safely on verified road network
-    if (destination.isEntranceConfirmed !== false && destination.roadConnectivityStatus !== 'pending_verification') {
-      const effectiveDestCoord = destination.entranceCoordinates || destination.coordinates;
-      if (effectiveDestCoord && targetNodeId === destNode.id) {
-        const last = compiledCoords[compiledCoords.length - 1];
-        if (
-          last &&
-          (Math.abs(last.lat - effectiveDestCoord.lat) > 1e-6 ||
-            Math.abs(last.lng - effectiveDestCoord.lng) > 1e-6)
-        ) {
-          const distToDest = this.calculateStraightLineMeters(last, effectiveDestCoord);
-          if (distToDest <= 35) {
-            const colCheck = routeQualityService.checkSegmentBuildingCollision(last, effectiveDestCoord);
+        } else {
+          const distToStart = this.calculateStraightLineMeters(effectiveOrigin, pathResult.path[0].coords);
+          if (distToStart > 0 && distToStart <= 35) {
+            const colCheck = routeQualityService.checkSegmentBuildingCollision(
+              effectiveOrigin,
+              pathResult.path[0].coords
+            );
             if (!colCheck.collides) {
-              compiledCoords.push(effectiveDestCoord);
+              compiledCoords.push(effectiveOrigin);
             }
           }
         }
+
+        for (let i = 0; i < pathResult.edges.length; i++) {
+          const edge = pathResult.edges[i];
+          const edgeGeometry =
+            edge.geometry && edge.geometry.length > 0
+              ? edge.geometry
+              : [this.graph.nodes[edge.from].coords, this.graph.nodes[edge.to].coords];
+
+          for (let j = 0; j < edgeGeometry.length; j++) {
+            const pt = edgeGeometry[j];
+            const last = compiledCoords[compiledCoords.length - 1];
+            if (!last || Math.abs(last.lat - pt.lat) > 1e-6 || Math.abs(last.lng - pt.lng) > 1e-6) {
+              compiledCoords.push(pt);
+            }
+          }
+        }
+
+        // Extend along the real mapped road/footpath segment to the closest snapped access point (no building shortcuts)
+        let extraDestRoadMeters = 0;
+        if (
+          candSnappedDest &&
+          candSnappedDest.nearestNode.componentId === 1 &&
+          targetNodeId === candDestNode.id &&
+          candSnappedDest.edge.geometry &&
+          candSnappedDest.edge.geometry.length >= 2 &&
+          !pathResult.edges.some((e) => e.id === candSnappedDest.edge.id)
+        ) {
+          const segGeom = candSnappedDest.edge.geometry;
+          const destApproachPts: Coordinates[] =
+            candSnappedDest.edge.from === candDestNode.id
+              ? [...segGeom.slice(0, candSnappedDest.segmentIndex + 1), candSnappedDest.snappedPoint]
+              : candSnappedDest.edge.to === candDestNode.id
+              ? [...segGeom.slice(candSnappedDest.segmentIndex + 1).reverse(), candSnappedDest.snappedPoint]
+              : [];
+
+          for (const pt of destApproachPts) {
+            const last = compiledCoords[compiledCoords.length - 1];
+            if (!last || Math.abs(last.lat - pt.lat) > 1e-6 || Math.abs(last.lng - pt.lng) > 1e-6) {
+              if (last) {
+                extraDestRoadMeters += Math.round(this.calculateStraightLineMeters(last, pt));
+              }
+              compiledCoords.push(pt);
+            }
+          }
+        }
+
+        // Ensure short same-node trips along an edge still produce a valid multi-point polyline
+        if (compiledCoords.length < 2 && pathResult.path.length >= 1) {
+          const fallbackEnd =
+            candSnappedDest?.snappedPoint ||
+            (destination.isEntranceConfirmed !== false && destination.roadConnectivityStatus !== 'pending_verification'
+              ? destination.entranceCoordinates || destination.coordinates
+              : undefined);
+          if (compiledCoords.length === 0) {
+            compiledCoords.push(pathResult.path[0].coords);
+          }
+          if (fallbackEnd) {
+            const last = compiledCoords[compiledCoords.length - 1];
+            if (Math.abs(last.lat - fallbackEnd.lat) > 1e-6 || Math.abs(last.lng - fallbackEnd.lng) > 1e-6) {
+              const dist = this.calculateStraightLineMeters(last, fallbackEnd);
+              if (dist <= 45 && !routeQualityService.checkSegmentBuildingCollision(last, fallbackEnd).collides) {
+                extraDestRoadMeters += Math.round(dist);
+                compiledCoords.push(fallbackEnd);
+              }
+            }
+          }
+        }
+
+        // Only attempt direct arrival segment if entrance is confirmed; if pending verification, keep route safely on verified road network
+        if (destination.isEntranceConfirmed !== false && destination.roadConnectivityStatus !== 'pending_verification') {
+          const effectiveDestCoord = destination.entranceCoordinates || destination.coordinates;
+          if (effectiveDestCoord && targetNodeId === candDestNode.id) {
+            const last = compiledCoords[compiledCoords.length - 1];
+            if (
+              last &&
+              (Math.abs(last.lat - effectiveDestCoord.lat) > 1e-6 ||
+                Math.abs(last.lng - effectiveDestCoord.lng) > 1e-6)
+            ) {
+              const distToDest = this.calculateStraightLineMeters(last, effectiveDestCoord);
+              if (distToDest <= 35) {
+                const colCheck = routeQualityService.checkSegmentBuildingCollision(last, effectiveDestCoord);
+                if (!colCheck.collides) {
+                  compiledCoords.push(effectiveDestCoord);
+                }
+              }
+            }
+          }
+        }
+
+        if (compiledCoords.length < 2) {
+          break;
+        }
+
+        const effectiveTotalDistance = Math.max(1, totalDistance + extraDestRoadMeters);
+        const effectiveEstimatedMinutes = Math.max(1, Math.round(effectiveTotalDistance / speedMps / 60));
+
+        const validation = routeQualityService.validateRouteGeometry({
+          origin: effectiveOrigin,
+          destination,
+          mode,
+          status: 'available',
+          distanceMeters: effectiveTotalDistance,
+          estimatedTimeMinutes: effectiveEstimatedMinutes,
+          pathCoordinates: compiledCoords,
+          instructions: [],
+          isVerifiedRoute: true,
+        });
+
+        if (!validation.isValid) {
+          lastCollisionName = validation.buildingCollisions[0]?.buildingName || 'Campus Building';
+          let addedCollisionExclusion = false;
+          for (const edge of pathResult.edges) {
+            const geom =
+              edge.geometry && edge.geometry.length >= 2
+                ? edge.geometry
+                : [this.graph.nodes[edge.from]?.coords, this.graph.nodes[edge.to]?.coords].filter(Boolean);
+            for (let k = 0; k < geom.length - 1; k++) {
+              if (routeQualityService.checkSegmentBuildingCollision(geom[k], geom[k + 1]).collides) {
+                if (!excludedEdgeIds.has(edge.id)) {
+                  excludedEdgeIds.add(edge.id);
+                  addedCollisionExclusion = true;
+                }
+                break;
+              }
+            }
+          }
+          if (addedCollisionExclusion) {
+            continue;
+          }
+          break;
+        }
+
+        const instructions = this.generateInstructions(
+          pathResult.path,
+          pathResult.edges,
+          destination,
+          speedMps,
+          compiledCoords,
+          effectiveTotalDistance,
+          candSnappedOrigin?.edge.pathName || candSnappedDest?.edge.pathName
+        );
+        if (instructions.length === 0) {
+          break;
+        }
+
+        const closureNotice =
+          activeClosures.length > 0
+            ? `Route adjusted to bypass campus road closure: ${activeClosures.map((c) => c.title).join('; ')}`
+            : undefined;
+
+        const entranceNotice =
+          destination.isEntranceConfirmed === false
+            ? `${destination.shortName || destination.name} entrance is pending on-ground physical survey. Navigation guides you to the nearest verified road access point.`
+            : undefined;
+
+        return {
+          origin: effectiveOrigin,
+          destination,
+          mode,
+          status: 'available',
+          sourceEngine: 'campus_graph',
+          distanceMeters: effectiveTotalDistance,
+          estimatedTimeMinutes: effectiveEstimatedMinutes,
+          pathCoordinates: compiledCoords,
+          instructions,
+          isVerifiedRoute: true,
+          notes: [carNotice, offCampusNotice, entranceNotice, this.getRouteStatusMessage(mode)].filter(Boolean).join(' '),
+          accessibilityNotice:
+            mode === 'wheelchair'
+              ? 'Route verified step-free on paved campus boulevard with entrance ramp.'
+              : undefined,
+          roadClosureNotice: closureNotice,
+          isFallbackOrigin,
+        };
       }
     }
 
-    const effectiveTotalDistance = totalDistance + extraDestRoadMeters;
-    const effectiveEstimatedMinutes = Math.max(1, Math.round(effectiveTotalDistance / speedMps / 60));
-
-    // Automated Route Quality Check (Requirement 7):
-    // Audit that the calculated road path does not intersect any campus building footprint
-    const validation = routeQualityService.validateRouteGeometry({
-      origin: effectiveOrigin,
-      destination,
-      mode,
-      status: 'available',
-      distanceMeters: effectiveTotalDistance,
-      estimatedTimeMinutes: effectiveEstimatedMinutes,
-      pathCoordinates: compiledCoords,
-      instructions: [],
-      isVerifiedRoute: true,
-    });
-
-    if (!validation.isValid) {
-      const collisionName = validation.buildingCollisions[0]?.buildingName || 'Campus Building';
+    if (foundAnyConnectedPath && lastCollisionName) {
       return {
         origin: effectiveOrigin,
         destination,
         mode,
         status: 'unavailable',
+        errorCode: 'BUILDING_COLLISION',
         distanceMeters: 0,
         estimatedTimeMinutes: 0,
         pathCoordinates: [],
         instructions: [],
         isVerifiedRoute: false,
-        unreachableReason: `Accurate route unavailable: Path crosses building footprint (${collisionName}). Physical survey required to establish safe perimeter bypass.`,
+        unreachableReason: `Accurate route unavailable: Path crosses building footprint (${lastCollisionName}). Physical survey required to establish safe perimeter bypass.`,
       };
     }
 
-    const instructions = this.generateInstructions(
-      pathResult.path,
-      pathResult.edges,
-      destination,
-      speedMps
-    );
-
-    const activeClosures = roadClosureService.getActiveClosures();
-    const closureNotice =
-      activeClosures.length > 0
-        ? `Route adjusted to bypass campus road closure: ${activeClosures.map((c) => c.title).join('; ')}`
-        : undefined;
-
-    const entranceNotice =
-      destination.isEntranceConfirmed === false
-        ? `${destination.shortName || destination.name} entrance is pending on-ground physical survey. Navigation guides you to the nearest verified road access point.`
-        : undefined;
+    let failureReason = `Verified route unavailable: No permitted ${mode} pathway connects these two campus points on the verified network.`;
+    if (activeClosures.length > 0) {
+      failureReason = `Verified route unavailable: Pathway closed due to active campus road maintenance: ${activeClosures
+        .map((c) => c.title)
+        .join(', ')}.`;
+    }
 
     return {
       origin: effectiveOrigin,
       destination,
       mode,
-      status: 'available',
-      sourceEngine: 'campus_graph',
-      distanceMeters: effectiveTotalDistance,
-      estimatedTimeMinutes: effectiveEstimatedMinutes,
-      pathCoordinates: compiledCoords,
-      instructions,
-      isVerifiedRoute: true,
-      notes: [carNotice, offCampusNotice, entranceNotice, this.getRouteStatusMessage(mode)].filter(Boolean).join(' '),
-      accessibilityNotice:
-        mode === 'wheelchair'
-          ? 'Route verified step-free on paved campus boulevard with entrance ramp.'
+      status: 'unavailable',
+      errorCode: activeClosures.length > 0 ? 'ROAD_CLOSURE' : 'NO_PERMITTED_PATHWAY',
+      distanceMeters: 0,
+      estimatedTimeMinutes: 0,
+      pathCoordinates: [],
+      instructions: [],
+      isVerifiedRoute: false,
+      unreachableReason: failureReason,
+      roadClosureNotice:
+        activeClosures.length > 0
+          ? `Campus pathway closed: ${activeClosures.map((c) => c.segmentDescription).join(', ')}`
           : undefined,
-      roadClosureNotice: closureNotice,
-      isFallbackOrigin,
     };
   }
 

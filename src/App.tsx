@@ -74,7 +74,17 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   );
   const [rerouteStatus, setRerouteStatus] = useState<'idle' | 'rerouting' | 'failed'>('idle');
   const [rerouteErrorMessage, setRerouteErrorMessage] = useState<string | null>(null);
+  const [routeSearchPhase, setRouteSearchPhase] = useState<'idle' | 'searching' | 'fallback'>('idle');
+  const [rerouteSearchPhase, setRerouteSearchPhase] = useState<'idle' | 'searching' | 'fallback'>('idle');
   const [selectedNavMode, setSelectedNavMode] = useState<NavigationMode>('walking');
+
+  const previewRequestSeqRef = useRef<number>(0);
+  const previewAbortRef = useRef<AbortController | null>(null);
+  const rerouteRequestSeqRef = useRef<number>(0);
+  const rerouteAbortRef = useRef<AbortController | null>(null);
+  const offRouteStrikeCountRef = useRef<number>(0);
+  const isNavigatingRef = useRef<boolean>(false);
+  isNavigatingRef.current = isNavigating;
   const [campusLocations, setCampusLocations] = useState<CampusLocation[]>(() =>
     locationCorrectionService.applyCorrectionsToLocations(CAMPUS_LOCATIONS)
   );
@@ -359,6 +369,67 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
 
   const activeRoutingEngine: 'valhalla' | 'google' = mapMode === 'google' ? 'google' : 'valhalla';
 
+  const requestPreviewRoute = useCallback(
+    async (
+      origin: { lat: number; lng: number } | null,
+      dest: CampusLocation,
+      mode: NavigationMode,
+      engine: 'valhalla' | 'google' = activeRoutingEngine
+    ) => {
+      previewAbortRef.current?.abort();
+      const controller = new AbortController();
+      previewAbortRef.current = controller;
+      const reqId = ++previewRequestSeqRef.current;
+
+      setIsPreviewLoading(true);
+      setRouteSearchPhase('searching');
+
+      try {
+        const plan = await routingService.calculateRoute(origin, dest, mode, engine, {
+          signal: controller.signal,
+          onPhaseChange: (phase) => {
+            if (reqId === previewRequestSeqRef.current) {
+              setRouteSearchPhase(phase);
+            }
+          },
+        });
+
+        if (reqId !== previewRequestSeqRef.current || plan.errorCode === 'REQUEST_CANCELLED') {
+          return;
+        }
+
+        if (plan.status === 'available') {
+          setActiveRoute(plan);
+        } else {
+          // Preserve a previously valid route for the same destination & mode instead of flashing Route Unavailable
+          setActiveRoute((prev) => {
+            const hasSameValidRoute =
+              prev?.status === 'available' &&
+              prev.destination.id === dest.id &&
+              prev.mode === mode &&
+              prev.pathCoordinates.length >= 2;
+            return hasSameValidRoute ? prev : plan;
+          });
+          showToast(
+            plan.unreachableReason || 'No connected route found for this travel mode.',
+            plan.status === 'error' ? 'error' : 'warning'
+          );
+        }
+      } catch (err: any) {
+        if (reqId !== previewRequestSeqRef.current || controller.signal.aborted) {
+          return;
+        }
+        showToast(err?.message || 'Failed to calculate directions preview', 'error');
+      } finally {
+        if (reqId === previewRequestSeqRef.current) {
+          setIsPreviewLoading(false);
+          setRouteSearchPhase('idle');
+        }
+      }
+    },
+    [activeRoutingEngine, showToast]
+  );
+
   // Handle 2D / 3D / Google Map Mode Transition
   const handleToggleMapMode = useCallback(
     (newMode: MapDisplayMode) => {
@@ -371,12 +442,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
 
       if (isPreviewing && previewDestination) {
         if (!userCoords) startTracking();
-        setIsPreviewLoading(true);
-        const previewOrigin = userCoords;
-        routingService
-          .calculateRoute(previewOrigin, previewDestination, selectedNavMode, nextEngine)
-          .then((plan) => setActiveRoute(plan))
-          .finally(() => setIsPreviewLoading(false));
+        void requestPreviewRoute(userCoords, previewDestination, selectedNavMode, nextEngine);
       }
 
       if (newMode === 'google') {
@@ -385,21 +451,27 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         showToast('🗺️ MapLibre + OpenStreetMap: Valhalla road routing with verified campus fallback', 'info');
       }
     },
-    [showToast, isPreviewing, previewDestination, userCoords, selectedNavMode, startTracking]
+    [showToast, isPreviewing, previewDestination, userCoords, selectedNavMode, startTracking, requestPreviewRoute]
   );
 
   // Start live GPS navigation along calculated route (State B: Active Navigation)
   const handleStartNavigation = useCallback(
     (plan: RoutePlan) => {
+      previewAbortRef.current?.abort();
+      rerouteAbortRef.current?.abort();
+      offRouteStrikeCountRef.current = 0;
       setActiveRoute(plan);
       setCurrentInstructionIndex(0);
       setIsJourneyStepsExpanded(typeof window !== 'undefined' ? window.innerWidth >= 640 : true);
       setIsStepsModalOpen(false);
       setRerouteStatus('idle');
+      setRerouteSearchPhase('idle');
       setRerouteErrorMessage(null);
       setIsNavigating(true);
       setIsPreviewing(false);
       setPreviewDestination(null);
+      setIsPreviewLoading(false);
+      setRouteSearchPhase('idle');
       setIsPaused(false);
       setHasArrived(Boolean(plan.isAlreadyAtDestination));
       setSelectedLocation(null);
@@ -428,6 +500,9 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
 
   // Stop active navigation
   const handleStopNavigation = useCallback(() => {
+    rerouteAbortRef.current?.abort();
+    rerouteRequestSeqRef.current += 1;
+    offRouteStrikeCountRef.current = 0;
     setIsNavigating(false);
     setIsPreviewing(false);
     setPreviewDestination(null);
@@ -437,7 +512,9 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     setIsStepsModalOpen(false);
     setIsJourneyStepsExpanded(typeof window !== 'undefined' ? window.innerWidth >= 640 : true);
     setRerouteStatus('idle');
+    setRerouteSearchPhase('idle');
     setRerouteErrorMessage(null);
+    setRouteSearchPhase('idle');
     setCurrentInstructionIndex(0);
     setIsNorthUp(false);
     setIsPaused(false);
@@ -454,30 +531,22 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       setPreviewDestination(dest);
       setIsPreviewing(true);
       setIsNavigating(false);
-      setIsPreviewLoading(true);
+
+      // Clear old preview route only when switching to a different destination/mode
+      setActiveRoute((prev) =>
+        prev?.status === 'available' && prev.destination.id === dest.id && prev.mode === mode
+          ? prev
+          : null
+      );
 
       if (!userCoords && (geoStatus === 'idle' || geoStatus === 'prompt')) {
         startTracking();
       }
 
       const origin = userCoords;
-
-      try {
-        const plan = await routingService.calculateRoute(origin, dest, mode, activeRoutingEngine);
-        setActiveRoute(plan);
-        if (plan.status === 'unavailable' || plan.status === 'error') {
-          showToast(
-            plan.unreachableReason || 'No connected route found for this travel mode.',
-            plan.status === 'error' ? 'error' : 'warning'
-          );
-        }
-      } catch (err: any) {
-        showToast(err?.message || 'Failed to calculate directions preview', 'error');
-      } finally {
-        setIsPreviewLoading(false);
-      }
+      await requestPreviewRoute(origin, dest, mode, activeRoutingEngine);
     },
-    [userCoords, selectedNavMode, activeRoutingEngine, geoStatus, startTracking, showToast]
+    [userCoords, selectedNavMode, activeRoutingEngine, geoStatus, startTracking, requestPreviewRoute]
   );
 
   // Handle switching transit mode in Directions Preview
@@ -486,31 +555,22 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       setSelectedNavMode(newMode);
       if (!previewDestination) return;
 
-      setIsPreviewLoading(true);
-      const origin = userCoords;
+      setActiveRoute((prev) =>
+        prev?.status === 'available' && prev.destination.id === previewDestination.id && prev.mode === newMode
+          ? prev
+          : null
+      );
 
-      try {
-        const plan = await routingService.calculateRoute(
-          origin,
-          previewDestination,
-          newMode,
-          activeRoutingEngine
-        );
-        setActiveRoute(plan);
-        if (plan.status === 'unavailable' || plan.status === 'error') {
-          showToast(
-            plan.unreachableReason || 'No connected route found for this mode.',
-            plan.status === 'error' ? 'error' : 'warning'
-          );
-        }
-      } catch (err: any) {
-        showToast(err?.message || 'Failed to calculate route for new mode', 'error');
-      } finally {
-        setIsPreviewLoading(false);
-      }
+      await requestPreviewRoute(userCoords, previewDestination, newMode, activeRoutingEngine);
     },
-    [previewDestination, userCoords, activeRoutingEngine, showToast]
+    [previewDestination, userCoords, activeRoutingEngine, requestPreviewRoute]
   );
+
+  const handleRetryPreviewRoute = useCallback(() => {
+    if (!previewDestination) return;
+    if (!userCoords) startTracking();
+    void requestPreviewRoute(userCoords, previewDestination, selectedNavMode, activeRoutingEngine);
+  }, [previewDestination, userCoords, selectedNavMode, activeRoutingEngine, startTracking, requestPreviewRoute]);
 
   // Recalculate after live GPS becomes available for either external routing engine.
   useEffect(() => {
@@ -521,24 +581,19 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       userCoords &&
       activeRoute?.requiresGpsPermission
     ) {
-      setIsPreviewLoading(true);
-      routingService
-        .calculateRoute(userCoords, previewDestination, selectedNavMode, activeRoutingEngine)
-        .then((plan) => {
-          setActiveRoute(plan);
-        })
-        .finally(() => {
-          setIsPreviewLoading(false);
-        });
+      void requestPreviewRoute(userCoords, previewDestination, selectedNavMode, activeRoutingEngine);
     }
-  }, [isPreviewing, previewDestination, activeRoutingEngine, userCoords, activeRoute?.requiresGpsPermission, selectedNavMode]);
+  }, [isPreviewing, previewDestination, activeRoutingEngine, userCoords, activeRoute?.requiresGpsPermission, selectedNavMode, requestPreviewRoute]);
 
   // Close directions preview
   const handleClosePreview = useCallback(() => {
+    previewAbortRef.current?.abort();
+    previewRequestSeqRef.current += 1;
     setIsPreviewing(false);
     setPreviewDestination(null);
     setActiveRoute(null);
     setIsPreviewLoading(false);
+    setRouteSearchPhase('idle');
   }, []);
 
   // Pause / Resume Navigation
@@ -676,10 +731,24 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         lat: position.coords.latitude,
         lng: position.coords.longitude,
       };
+      rerouteAbortRef.current?.abort();
+      const controller = new AbortController();
+      rerouteAbortRef.current = controller;
+      const reqId = ++rerouteRequestSeqRef.current;
+
       routingService
-        .calculateRoute(userCoord, activeRoute.destination, activeRoute.mode, activeRoutingEngine)
+        .calculateRoute(userCoord, activeRoute.destination, activeRoute.mode, activeRoutingEngine, {
+          signal: controller.signal,
+        })
         .then((newPlan) => {
-          if (newPlan.status === 'available') {
+          if (
+            reqId !== rerouteRequestSeqRef.current ||
+            !isNavigatingRef.current ||
+            newPlan.errorCode === 'REQUEST_CANCELLED'
+          ) {
+            return;
+          }
+          if (newPlan.status === 'available' && newPlan.pathCoordinates.length >= 2) {
             setActiveRoute(newPlan);
             if (newPlan.isAlreadyAtDestination) {
               setHasArrived(true);
@@ -688,11 +757,96 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           }
         });
     }
-  }, [position, activeRoute?.isFallbackOrigin, isNavigating, activeRoutingEngine, showToast]);
+  }, [position, activeRoute?.isFallbackOrigin, activeRoute?.destination, activeRoute?.mode, isNavigating, activeRoutingEngine, showToast]);
 
-  // Off-route dynamic recalculation (>35m deviation from active polyline)
+  // Off-route dynamic recalculation with GPS noise hysteresis & stale-request cancellation
   const lastRecalculationTime = useRef<number>(0);
   const isRecalculating = useRef<boolean>(false);
+
+  const triggerActiveReroute = useCallback(
+    (userCoord: { lat: number; lng: number }, currentRoute: RoutePlan, manual = false) => {
+      if (isRecalculating.current && !manual) return;
+      rerouteAbortRef.current?.abort();
+      const controller = new AbortController();
+      rerouteAbortRef.current = controller;
+      const reqId = ++rerouteRequestSeqRef.current;
+
+      isRecalculating.current = true;
+      lastRecalculationTime.current = Date.now();
+      setRerouteStatus('rerouting');
+      setRerouteSearchPhase('searching');
+      setRerouteErrorMessage(null);
+      showToast(manual ? 'Retrying route calculation...' : 'Off active route. Recalculating path...', 'info');
+      if (!manual) {
+        voiceNavigationService.announceRerouting();
+      }
+
+      routingService
+        .calculateRoute(userCoord, currentRoute.destination, currentRoute.mode, activeRoutingEngine, {
+          signal: controller.signal,
+          onPhaseChange: (phase) => {
+            if (reqId === rerouteRequestSeqRef.current && isNavigatingRef.current) {
+              setRerouteSearchPhase(phase);
+            }
+          },
+        })
+        .then((newPlan) => {
+          if (
+            reqId !== rerouteRequestSeqRef.current ||
+            !isNavigatingRef.current ||
+            newPlan.errorCode === 'REQUEST_CANCELLED'
+          ) {
+            return;
+          }
+          if (newPlan.status === 'available' && newPlan.pathCoordinates.length >= 2) {
+            offRouteStrikeCountRef.current = 0;
+            setActiveRoute(newPlan);
+            setCurrentInstructionIndex(0);
+            setRerouteStatus('idle');
+            setRerouteErrorMessage(null);
+            showToast('Route updated from your location', 'success');
+          } else {
+            // Preserve the previous valid route on failure; notify user clearly and offer Retry
+            const failMsg =
+              newPlan.unreachableReason ||
+              'Unable to recalculate a verified road route from your current position.';
+            setRerouteStatus('failed');
+            setRerouteErrorMessage(failMsg);
+            showToast(failMsg, 'warning');
+          }
+        })
+        .catch(() => {
+          if (reqId !== rerouteRequestSeqRef.current || !isNavigatingRef.current || controller.signal.aborted) {
+            return;
+          }
+          const errMsg = 'Route recalculation failed. Please check connectivity or return to the highlighted road.';
+          setRerouteStatus('failed');
+          setRerouteErrorMessage(errMsg);
+          showToast(errMsg, 'warning');
+        })
+        .finally(() => {
+          if (reqId === rerouteRequestSeqRef.current) {
+            isRecalculating.current = false;
+            setRerouteSearchPhase('idle');
+          }
+        });
+    },
+    [activeRoutingEngine, showToast]
+  );
+
+  const handleRetryActiveRoute = useCallback(() => {
+    if (!activeRoute) return;
+    if (!position) {
+      startTracking();
+      showToast('Acquiring live GPS fix to retry route...', 'info');
+      return;
+    }
+    triggerActiveReroute(
+      { lat: position.coords.latitude, lng: position.coords.longitude },
+      activeRoute,
+      true
+    );
+  }, [activeRoute, position, startTracking, triggerActiveReroute, showToast]);
 
   useEffect(() => {
     if (!isNavigating || !activeRoute || !position || isRecalculating.current) return;
@@ -706,48 +860,37 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       lng: position.coords.longitude,
     };
 
+    const distFromRoute = routingService.getDistanceFromRoute(userCoord, activeRoute.pathCoordinates);
+    const effectiveOffRouteThreshold = Math.max(35, Math.min(55, (position.coords.accuracy || 15) * 1.5));
     const isOffRoute =
-      navigationRouteDetails?.isOffRoute ??
-      routingService.getDistanceFromRoute(userCoord, activeRoute.pathCoordinates) > 35;
+      Boolean(navigationRouteDetails?.isOffRoute) && distFromRoute > effectiveOffRouteThreshold;
 
-    // If user is > 35 meters away from active path polyline, recalculate using active routing engine
-    if (isOffRoute && (activeRoutingEngine !== 'valhalla' || routingService.isWithinCampus(userCoord) || activeRoute.sourceEngine === 'valhalla')) {
-      isRecalculating.current = true;
-      lastRecalculationTime.current = now;
-      setRerouteStatus('rerouting');
-      setRerouteErrorMessage(null);
-      showToast('Off active route. Recalculating path...', 'info');
-      voiceNavigationService.announceRerouting();
-
-      routingService
-        .calculateRoute(userCoord, activeRoute.destination, activeRoute.mode, activeRoutingEngine)
-        .then((newPlan) => {
-          if (newPlan.status === 'available') {
-            setActiveRoute(newPlan);
-            setCurrentInstructionIndex(0);
-            setRerouteStatus('idle');
-            setRerouteErrorMessage(null);
-            showToast('Route updated from your location', 'success');
-          } else {
-            const failMsg =
-              newPlan.unreachableReason ||
-              'Unable to recalculate a verified road route from your current position.';
-            setRerouteStatus('failed');
-            setRerouteErrorMessage(failMsg);
-            showToast(failMsg, 'warning');
-          }
-        })
-        .catch(() => {
-          const errMsg = 'Route recalculation failed. Please check connectivity or return to the highlighted road.';
-          setRerouteStatus('failed');
-          setRerouteErrorMessage(errMsg);
-          showToast(errMsg, 'warning');
-        })
-        .finally(() => {
-          isRecalculating.current = false;
-        });
+    if (!isOffRoute) {
+      offRouteStrikeCountRef.current = 0;
+      return;
     }
-  }, [isNavigating, activeRoute, position, navigationRouteDetails?.isOffRoute, activeRoutingEngine, showToast]);
+
+    offRouteStrikeCountRef.current += 1;
+    // Require 2 consecutive off-route readings or clear >65m deviation to avoid triggering on normal GPS noise
+    if (offRouteStrikeCountRef.current < 2 && distFromRoute <= 65) {
+      return;
+    }
+
+    if (
+      activeRoutingEngine !== 'valhalla' ||
+      routingService.isWithinCampus(userCoord) ||
+      activeRoute.sourceEngine === 'valhalla'
+    ) {
+      triggerActiveReroute(userCoord, activeRoute, false);
+    }
+  }, [
+    isNavigating,
+    activeRoute,
+    position,
+    navigationRouteDetails?.isOffRoute,
+    activeRoutingEngine,
+    triggerActiveReroute,
+  ]);
 
   // Accuracy-aware arrival detection at destination entrance (Requirement 10)
   useEffect(() => {
@@ -1060,6 +1203,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           destination={previewDestination}
           routePlan={activeRoute}
           isLoading={isPreviewLoading}
+          searchPhase={routeSearchPhase}
           selectedMode={selectedNavMode}
           onSelectMode={handlePreviewModeChange}
           onStartNavigation={handleStartNavigation}
@@ -1072,6 +1216,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
               : 'Campus Main Gate (Fallback)'
           }
           onRetryGps={startTracking}
+          onRetryRoute={handleRetryPreviewRoute}
         />
       )}
 
@@ -1182,9 +1327,11 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
               : geoStatus === 'unavailable' || geoStatus === 'timeout'
               ? 'GPS Signal Lost'
               : rerouteStatus === 'rerouting'
-              ? 'Recalculating Route...'
+              ? rerouteSearchPhase === 'fallback'
+                ? 'Trying another valid route...'
+                : 'Finding best route...'
               : rerouteStatus === 'failed'
-              ? 'Recalculation Failed'
+              ? 'Route Recalculation Failed'
               : isPaused
               ? 'Navigation Paused'
               : !position
@@ -1209,6 +1356,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           }
           alertMessage={geoError || rerouteErrorMessage || geoWarning}
           onRetryGps={geoStatus !== 'granted' ? startTracking : undefined}
+          onRetryRoute={rerouteStatus === 'failed' ? handleRetryActiveRoute : undefined}
         />
       )}
 

@@ -37,6 +37,7 @@ interface NavigationBottomBarProps {
   navigationStatusTone?: 'active' | 'info' | 'warning' | 'error';
   alertMessage?: string | null;
   onRetryGps?: () => void;
+  onRetryRoute?: () => void;
 }
 
 export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
@@ -59,6 +60,7 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
   navigationStatusTone = 'active',
   alertMessage = null,
   onRetryGps,
+  onRetryRoute,
 }) => {
   // Format current time + remaining minutes for ETA
   const getETAString = () => {
@@ -159,16 +161,28 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-600 flex-shrink-0" />
                 <span className="truncate">{alertMessage}</span>
               </div>
-              {onRetryGps && (
-                <button
-                  type="button"
-                  onClick={onRetryGps}
-                  className="px-2 py-1 rounded-lg bg-amber-600 text-white font-bold text-[10px] flex items-center gap-1 flex-shrink-0 active:scale-95"
-                >
-                  <RefreshCw className="w-3 h-3" />
-                  <span>Retry GPS</span>
-                </button>
-              )}
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                {onRetryRoute && (
+                  <button
+                    type="button"
+                    onClick={onRetryRoute}
+                    className="px-2 py-1 rounded-lg bg-blue-600 text-white font-bold text-[10px] flex items-center gap-1 flex-shrink-0 active:scale-95"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Retry Route</span>
+                  </button>
+                )}
+                {onRetryGps && (
+                  <button
+                    type="button"
+                    onClick={onRetryGps}
+                    className="px-2 py-1 rounded-lg bg-amber-600 text-white font-bold text-[10px] flex items-center gap-1 flex-shrink-0 active:scale-95"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Retry GPS</span>
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
