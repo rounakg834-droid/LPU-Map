@@ -32,9 +32,9 @@ export const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
               <div className="w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center mx-auto text-slate-400">
                 <MapPin className="w-5 h-5" />
               </div>
-              <h4 className="text-sm font-semibold text-slate-800">No campus location found</h4>
+              <h4 className="text-sm font-semibold text-slate-800">No approved campus location found</h4>
               <p className="text-xs text-slate-500 max-w-xs mx-auto">
-                Try searching for block numbers (e.g. "34", "36"), classrooms ("34-405", "36-201"), hostels ("BH-1", "GH-2"), "UniMall", or "Library".
+                Try searching for added campus places such as "BH1", "Block 25", "Block 41", "Lovely Bake Studio", "Food Court", "Robo Park LPU", or "UniMall".
               </p>
             </div>
           ) : (

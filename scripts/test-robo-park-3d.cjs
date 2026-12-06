@@ -41,7 +41,7 @@ async function run() {
   const ROBO_LNG = 75.7033418933945;
 
   // 1. Verify exact location registration
-  const { CUSTOM_CAMPUS_BUILDINGS } = loadTs('src/data/customCampusBuildings.ts');
+  const { CUSTOM_CAMPUS_BUILDINGS, getManualLabeledLocations } = loadTs('src/data/customCampusBuildings.ts');
   const { CAMPUS_LOCATIONS } = loadTs('src/data/locations.ts', {
     './customCampusBuildings': { CUSTOM_CAMPUS_BUILDINGS },
   });
@@ -96,6 +96,7 @@ async function run() {
   // 3. Verify Search ranking
   const { SearchService } = loadTs('src/services/searchService.ts', {
     '../data/locations': { CAMPUS_LOCATIONS },
+    '../data/customCampusBuildings': { getManualLabeledLocations },
     '../data/classrooms': { searchClassrooms: () => [], resolveClassroom: () => null },
     './locationCorrectionService': {
       locationCorrectionService: {

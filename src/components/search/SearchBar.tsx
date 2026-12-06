@@ -5,8 +5,6 @@ import { SearchSuggestions } from './SearchSuggestions';
 import { CategoryPills } from './CategoryPills';
 import { searchService } from '../../services/searchService';
 import { storageService } from '../../services/storageService';
-import { googleMapsService } from '../../services/googleMapsService';
-import { geoapifyService } from '../../services/geoapifyService';
 
 interface SearchBarProps {
   onSelectLocation: (location: CampusLocation) => void;
@@ -37,48 +35,12 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     setRecentSearches(storageService.getRecentSearches());
   }, []);
 
-  // Update search results on query or category change (Campus Directory + Google Places Platform)
+  // Update search results strictly from the curated approved campus registry
   useEffect(() => {
-    let isCancelled = false;
-
-    const runSearch = async () => {
-      const matched = searchService.search(query, {
-        category: selectedCategory,
-      });
-      let currentResults = matched;
-      setResults(currentResults);
-
-      // Enrich with Geoapify Places (Secondary external search constrained to LPU campus)
-      if (query.trim().length >= 2 && geoapifyService.isConfigured()) {
-        try {
-          const geoapifyPlaces = await geoapifyService.searchPlaces(query);
-          if (!isCancelled && geoapifyPlaces.length > 0) {
-            currentResults = searchService.mergeGeoapifyPlaces(currentResults, geoapifyPlaces);
-            setResults(currentResults);
-          }
-        } catch {
-          // Gracefully retain local campus results on network/quota failure
-        }
-      }
-
-      // Enrich with Google Places if configured and search term is non-trivial
-      if (query.trim().length >= 2 && googleMapsService.isConfigured()) {
-        try {
-          const googlePlaces = await googleMapsService.searchPlaces(query);
-          if (!isCancelled && googlePlaces.length > 0) {
-            currentResults = searchService.mergeGooglePlaces(currentResults, googlePlaces);
-            setResults(currentResults);
-          }
-        } catch {
-          // Gracefully retain local campus results
-        }
-      }
-    };
-
-    runSearch();
-    return () => {
-      isCancelled = true;
-    };
+    const localResults = searchService.search(query, {
+      category: selectedCategory,
+    });
+    setResults(localResults);
   }, [query, selectedCategory]);
 
   // Handle outside click to close suggestions
@@ -144,9 +106,21 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setIsFocused(true);
+            }}
             onFocus={() => setIsFocused(true)}
-            placeholder="Search blocks, rooms (e.g. 34-405), UniMall, hostels..."
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && query.trim() && results.length > 0) {
+                e.preventDefault();
+                handleSelectLocation(results[0]);
+              } else if (e.key === 'Escape') {
+                setIsFocused(false);
+                inputRef.current?.blur();
+              }
+            }}
+            placeholder="Search approved blocks, BH1, Food Court, Robo Park, UniMall..."
             className="w-full py-2.5 sm:py-3 pr-2 bg-transparent text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
             aria-label="Search LPU campus locations"
           />

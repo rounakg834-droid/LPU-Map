@@ -130,6 +130,7 @@ async function run() {
   // Verify SearchService locates and ranks each new building first
   const { SearchService } = loadTranspiledCommonJs('src/services/searchService.ts', {
     '../data/locations': { CAMPUS_LOCATIONS },
+    '../data/customCampusBuildings': { getManualLabeledLocations },
     '../data/classrooms': { searchClassrooms: () => [], resolveClassroom: () => null },
     './locationCorrectionService': {
       locationCorrectionService: {
