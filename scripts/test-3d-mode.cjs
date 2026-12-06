@@ -114,7 +114,7 @@ function run() {
   });
 
   const manualLabels = getManualLabeledLocations(CAMPUS_LOCATIONS);
-  assert.equal(manualLabels.length, 25, 'Exactly 25 manually added/confirmed campus locations should show labels');
+  assert.equal(manualLabels.length, 26, 'Exactly 26 manually added/confirmed campus locations should show labels');
 
   const expectedIds = [
     'lpu-main-gate',
@@ -126,6 +126,7 @@ function run() {
     'block-56',
     'block-56a',
     'block-57',
+    'bh1',
     'bh5',
     'bh6',
     'block-25',

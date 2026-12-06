@@ -50,10 +50,11 @@ const EXPECTED = [
   { id: 'campus-block-43', searchKey: 'Block 43', blockNumber: '43', shortName: 'Block 43', osmId: '422437897', lat: 31.251823707047226, lng: 75.70129726602748 },
   { id: 'campus-block-44', searchKey: 'Block 44', blockNumber: '44', shortName: 'Block 44', osmId: '422437897', lat: 31.251792900413708, lng: 75.70103553410615 },
   { id: 'campus-food-court', searchKey: 'Food Court', shortName: 'Food Court', name: 'Food Court', osmId: '1550425052', lat: 31.25227786434516, lng: 75.70180263651596 },
+  { id: 'bh1', searchKey: 'BH1', blockNumber: 'BH1', shortName: 'BH1', name: 'BH1', osmId: '422548300', lat: 31.25132358165692, lng: 75.70045432918712 },
 ];
 
 async function run() {
-  console.log('Running Custom Campus Buildings (Blocks 55..57, BH5, BH6, Blocks 25..29, Admission Block, UniPolish, LPU Helipad, Robo Park LPU, Blocks 41..44, Food Court) Verification...');
+  console.log('Running Custom Campus Buildings (Blocks 55..57, BH1, BH5, BH6, Blocks 25..29, Admission Block, UniPolish, LPU Helipad, Robo Park LPU, Blocks 41..44, Food Court) Verification...');
 
   global.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 
@@ -62,7 +63,7 @@ async function run() {
     './customCampusBuildings': { CUSTOM_CAMPUS_BUILDINGS },
   });
 
-  assert.equal(CUSTOM_CAMPUS_BUILDINGS.length, 21);
+  assert.equal(CUSTOM_CAMPUS_BUILDINGS.length, 22);
 
   for (const exp of EXPECTED) {
     const record = CAMPUS_LOCATIONS.find((l) => l.id === exp.id);
@@ -92,11 +93,15 @@ async function run() {
   const manualLabels = getManualLabeledLocations(CAMPUS_LOCATIONS);
   const manualIds = manualLabels.map((l) => l.id);
   assert.equal(new Set(manualIds).size, manualIds.length, 'No duplicate floating markers allowed');
-  for (const newId of ['campus-block-41', 'campus-block-42', 'campus-block-43', 'campus-block-44', 'campus-food-court']) {
+  for (const newId of ['campus-block-41', 'campus-block-42', 'campus-block-43', 'campus-block-44', 'campus-food-court', 'bh1']) {
     assert.ok(manualIds.includes(newId), `${newId} must be included in 2D/3D map labels`);
   }
 
   // Existing records must remain untouched
+  const existingBh1 = CAMPUS_LOCATIONS.find((l) => l.id === 'bh-1');
+  assert.ok(existingBh1, 'Existing bh-1 preserved');
+  assert.equal(existingBh1.coordinates.lat, 31.2532);
+  assert.equal(existingBh1.coordinates.lng, 75.7072);
   const existingGroup = CAMPUS_LOCATIONS.find((l) => l.id === 'block-55-56');
   assert.ok(existingGroup, 'Existing block-55-56 preserved');
   assert.equal(existingGroup.coordinates.lat, 31.2582);
@@ -149,6 +154,8 @@ async function run() {
     ['42', 'campus-block-42'],
     ['43', 'campus-block-43'],
     ['44', 'campus-block-44'],
+    ['boys hostel 1', 'bh1'],
+    ['bh-1', 'bh1'],
   ]) {
     const res = searchService.search(aliasCheck[0]);
     assert.ok(
@@ -181,7 +188,7 @@ async function run() {
     './valhallaService': { valhallaService: {} },
   });
 
-  for (const destId of ['campus-block-41', 'campus-block-42', 'campus-block-43', 'campus-block-44', 'campus-food-court']) {
+  for (const destId of ['campus-block-41', 'campus-block-42', 'campus-block-43', 'campus-block-44', 'campus-food-court', 'bh1']) {
     const dest = CAMPUS_LOCATIONS.find((l) => l.id === destId);
     const routeRes = await routingService.calculateRouteOptions(
       { lat: 31.2528, lng: 75.7024 },

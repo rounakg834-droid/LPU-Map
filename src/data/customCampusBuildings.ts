@@ -244,6 +244,18 @@ export const CUSTOM_CAMPUS_BUILDING_SEEDS: CampusBuildingSeed[] = [
       'snacks',
     ],
   },
+  {
+    id: 'bh1',
+    blockNumber: 'BH1',
+    shortName: 'BH1',
+    name: 'BH1',
+    category: 'hostel_boys',
+    lat: 31.25132358165692,
+    lng: 75.70045432918712,
+    osmId: '422548300',
+    description: 'BH1 (Boys Hostel 1) anchored at exact user-supplied geographic coordinates (OSM Way 422548300).',
+    extraTags: ['bh1', 'bh-1', 'bh 1', 'boys hostel 1', 'hostel'],
+  },
 ];
 
 export const CUSTOM_CAMPUS_BUILDINGS: CampusLocation[] = CUSTOM_CAMPUS_BUILDING_SEEDS.map(
