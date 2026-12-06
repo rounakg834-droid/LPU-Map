@@ -28,14 +28,14 @@ export const MapModeToggle: React.FC<MapModeToggleProps> = ({
       <button
         type="button"
         onClick={() => onChangeMode('2d')}
-        className={`flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-all duration-200 active:scale-95 ${
+        className={`flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-semibold leading-tight transition-all duration-200 active:scale-95 ${
           mode === '2d'
             ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
             : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
         }`}
         title="2D Navigation Mode: Lightweight canvas for turn-by-turn guidance"
       >
-        <Layers className="w-3.5 h-3.5" />
+        <Layers className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
         <span>2D</span>
       </button>
 
@@ -49,7 +49,7 @@ export const MapModeToggle: React.FC<MapModeToggleProps> = ({
           }
           onChangeMode('3d');
         }}
-        className={`flex items-center space-x-1 px-2.5 py-1 rounded-full text-xs font-semibold transition-all duration-200 ${
+        className={`flex items-center space-x-1 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-semibold leading-tight transition-all duration-200 ${
           is3DDisabled
             ? 'opacity-50 text-slate-400 dark:text-slate-500 hover:text-slate-500 cursor-not-allowed'
             : mode === '3d'
@@ -62,10 +62,10 @@ export const MapModeToggle: React.FC<MapModeToggleProps> = ({
             : '3D Campus View: Extruded buildings, tilted navigation & Robo Park 3D landmark'
         }
       >
-        <Box className="w-3.5 h-3.5" />
+        <Box className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
         <span>3D</span>
         {is3DDisabled && (
-          <span className="text-[9px] font-bold text-amber-500 tracking-tight uppercase">No WebGL</span>
+          <span className="text-[8px] sm:text-[9px] font-bold text-amber-500 tracking-tight uppercase">No WebGL</span>
         )}
       </button>
     </div>

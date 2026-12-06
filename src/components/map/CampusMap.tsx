@@ -1428,17 +1428,23 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
       {/* Top Utility Capsule (SOS, Events, Share) - Matches 3D view */}
       {!isNavigating && (onOpenEmergencyModal || onOpenEventsModal || onOpenShareModal) && (
-        <div className="fixed top-[9.25rem] sm:top-28 right-3 sm:right-6 z-20 pointer-events-auto flex items-center gap-1.5 animate-in fade-in duration-300">
-          <div className="inline-flex items-center p-1 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl rounded-full border border-black/[0.06] dark:border-white/[0.08] shadow-[0_4px_20px_rgba(0,0,0,0.06)]">
+        <div
+          className={`fixed ${
+            isPreviewing
+              ? 'top-[max(0.75rem,env(safe-area-inset-top,0px))] sm:top-5'
+              : 'top-[calc(6rem+env(safe-area-inset-top,0px))] sm:top-28'
+          } right-[max(0.625rem,env(safe-area-inset-right,0px))] sm:right-6 z-20 pointer-events-auto flex items-center gap-1 sm:gap-1.5 animate-in fade-in duration-300`}
+        >
+          <div className="inline-flex items-center p-0.5 sm:p-1 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl rounded-full border border-black/[0.06] dark:border-white/[0.08] shadow-[0_4px_20px_rgba(0,0,0,0.06)]">
             {onOpenEmergencyModal && (
               <button
                 type="button"
                 onClick={onOpenEmergencyModal}
                 aria-label="Emergency SOS"
                 title="Campus Emergency Assistance & SOS"
-                className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 active:scale-95 transition-all"
+                className="flex items-center gap-0.5 sm:gap-1 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-semibold leading-tight text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 active:scale-95 transition-all"
               >
-                <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
+                <ShieldAlert className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-rose-600" />
                 <span className="font-bold tracking-tight">SOS</span>
               </button>
             )}
@@ -1449,9 +1455,9 @@ export const CampusMap: React.FC<CampusMapProps> = ({
                 onClick={onOpenEventsModal}
                 aria-label="Campus Events"
                 title="Campus Events & Fests"
-                className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 active:scale-95 transition-all"
+                className="flex items-center gap-0.5 sm:gap-1 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-semibold leading-tight text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 active:scale-95 transition-all"
               >
-                <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-purple-600" />
                 <span>Events</span>
               </button>
             )}
@@ -1462,9 +1468,9 @@ export const CampusMap: React.FC<CampusMapProps> = ({
                 onClick={onOpenShareModal}
                 aria-label="Share Location"
                 title="Share Live Location via WhatsApp"
-                className="p-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:text-blue-600 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 active:scale-95 transition-all"
+                className="p-1 sm:p-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:text-blue-600 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 active:scale-95 transition-all"
               >
-                <Share2 className="w-3.5 h-3.5" />
+                <Share2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               </button>
             )}
           </div>
@@ -1473,8 +1479,14 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
       {/* 2D Mobile-First Tactical Controls */}
       <div
-        className={`absolute right-3 sm:right-6 z-20 pointer-events-auto flex flex-col items-end gap-2 ${
-          isNavigating ? 'bottom-48 sm:top-20 sm:bottom-auto' : 'top-[12.5rem] sm:top-40'
+        className={`fixed sm:absolute right-[max(0.625rem,env(safe-area-inset-right,0px))] sm:right-6 z-20 pointer-events-auto flex flex-col items-end gap-1 sm:gap-2 transition-all duration-300 ${
+          isNavigating
+            ? 'bottom-48 sm:top-20 sm:bottom-auto'
+            : isPreviewing
+            ? 'top-[calc(3rem+env(safe-area-inset-top,0px))] sm:top-40 sm:bottom-auto'
+            : selectedLocation || selectedEvent || friendShare
+            ? 'bottom-[36dvh] sm:top-40 sm:bottom-auto'
+            : 'bottom-[max(3.25rem,calc(env(safe-area-inset-bottom,0px)+2.75rem))] sm:top-40 sm:bottom-auto'
         }`}
       >
         {/* Admin Tactical Bar (Visible to authenticated administrators) */}
@@ -1482,14 +1494,14 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           <button
             type="button"
             onClick={() => setShowAdminDebugLayer((prev) => !prev)}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold backdrop-blur-xl border shadow-md transition active:scale-95 flex items-center space-x-1.5 ${
+            className={`px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-semibold backdrop-blur-xl border shadow-md transition active:scale-95 flex items-center space-x-1 sm:space-x-1.5 ${
               showAdminDebugLayer
                 ? 'bg-amber-500 text-white border-amber-600'
                 : 'bg-white/90 dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 border-black/[0.08]'
             }`}
           >
             <span>OSM Debug</span>
-            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-black/10">
+            <span className="text-[9px] sm:text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-black/10">
               {showAdminDebugLayer ? 'ON' : 'OFF'}
             </span>
           </button>
@@ -1499,11 +1511,12 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         <button
           type="button"
           onClick={handleResetBearing}
-          className="w-10 h-10 rounded-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.1] shadow-lg flex items-center justify-center text-slate-700 dark:text-slate-200 transition active:scale-90"
+          className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.1] shadow-lg flex items-center justify-center text-slate-700 dark:text-slate-200 transition active:scale-90"
           title="Reset North orientation"
+          aria-label="Reset North orientation"
         >
           <Compass
-            className="w-5 h-5 text-rose-500 transition-transform duration-200"
+            className="w-4 h-4 sm:w-5 sm:h-5 text-rose-500 transition-transform duration-200"
             style={{ transform: `rotate(${-bearing}deg)` }}
           />
         </button>
@@ -1512,14 +1525,15 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         <button
           type="button"
           onClick={onRecenterGps}
-          className={`w-10 h-10 rounded-full backdrop-blur-xl border shadow-lg flex items-center justify-center transition active:scale-90 ${
+          className={`w-8 h-8 sm:w-10 sm:h-10 rounded-full backdrop-blur-xl border shadow-lg flex items-center justify-center transition active:scale-90 ${
             isFollowing
               ? 'bg-blue-600 text-white border-blue-500 shadow-blue-500/30'
               : 'bg-white/90 dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 border-black/[0.08] dark:border-white/[0.1]'
           }`}
           title="Recenter map on my GPS location"
+          aria-label="Recenter map on my GPS location"
         >
-          <Crosshair className="w-5 h-5" />
+          <Crosshair className="w-4 h-4 sm:w-5 sm:h-5" />
         </button>
 
         {/* Zoom In & Out */}
@@ -1527,19 +1541,21 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           <button
             type="button"
             onClick={handleZoomIn}
-            className="w-10 h-10 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-90"
+            className="w-8 h-7 sm:w-10 sm:h-10 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-90"
             title="Zoom In"
+            aria-label="Zoom In"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
           <div className="w-full h-px bg-slate-200 dark:bg-slate-800" />
           <button
             type="button"
             onClick={handleZoomOut}
-            className="w-10 h-10 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-90"
+            className="w-8 h-7 sm:w-10 sm:h-10 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-90"
             title="Zoom Out"
+            aria-label="Zoom Out"
           >
-            <Minus className="w-4 h-4" />
+            <Minus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
         </div>
       </div>

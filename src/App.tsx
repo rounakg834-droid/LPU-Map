@@ -1194,6 +1194,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
             setMapMode('2d');
             showToast('Switched to verified 2D campus map', 'info');
           }}
+          isPreviewing={isPreviewing}
           isBottomSheetOpen={Boolean(
             selectedLocation || selectedEvent || isPreviewing || (friendShare && isFriendSheetOpen)
           )}
@@ -1239,8 +1240,10 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       {!isNavigating && (
         <div
           className={`fixed ${
-            isPreviewing ? 'top-3 left-3 sm:top-5 sm:left-6' : 'top-28 left-3 sm:left-6'
-          } z-20 pointer-events-auto flex flex-col items-start gap-2`}
+            isPreviewing
+              ? 'top-[max(0.75rem,env(safe-area-inset-top,0px))] left-[max(0.625rem,env(safe-area-inset-left,0px))] sm:top-5 sm:left-6'
+              : 'top-[calc(6rem+env(safe-area-inset-top,0px))] left-[max(0.625rem,env(safe-area-inset-left,0px))] sm:top-28 sm:left-6'
+          } z-20 pointer-events-auto flex flex-col items-start gap-1.5 sm:gap-2`}
         >
           <MapModeToggle
             mode={mapMode}
@@ -1253,7 +1256,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           {geofenceState && (
             <div
               data-testid="campus-geofence-pill"
-              className={`px-3 py-1 rounded-full text-[11px] font-semibold backdrop-blur-xl border shadow-sm flex items-center gap-1.5 ${
+              className={`px-2 py-0.5 sm:px-3 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-semibold backdrop-blur-xl border shadow-sm flex items-center gap-1 sm:gap-1.5 ${
                 geofenceState.zone === 'inside'
                   ? 'bg-emerald-50/95 text-emerald-900 border-emerald-200 dark:bg-emerald-950/85 dark:text-emerald-200 dark:border-emerald-800/60'
                   : geofenceState.zone === 'outside'

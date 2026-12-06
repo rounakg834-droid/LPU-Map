@@ -166,6 +166,7 @@ interface Campus3DMapProps {
   onOpenEventsModal?: () => void;
   onFallbackTo2D?: () => void;
   isBottomSheetOpen?: boolean;
+  isPreviewing?: boolean;
 }
 
 export const Campus3DMap: React.FC<Campus3DMapProps> = ({
@@ -199,6 +200,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
   onOpenEventsModal,
   onFallbackTo2D,
   isBottomSheetOpen = false,
+  isPreviewing = false,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -1652,19 +1654,25 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         </div>
       )}
 
-      {/* 1. Apple Maps Top Utility Capsule (Events, SOS, Share) - Stacked below MapModeToggle on small screens */}
+      {/* 1. Apple Maps Top Utility Capsule (Events, SOS, Share) - Aligned cleanly across from 2D/3D toggle */}
       {!isNavigating && (
-        <div className="fixed top-[9.25rem] sm:top-28 right-3 sm:right-6 z-20 pointer-events-auto flex items-center gap-1.5 animate-in fade-in duration-300">
-          <div className="inline-flex items-center p-1 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl rounded-full border border-black/[0.06] dark:border-white/[0.08] shadow-[0_4px_20px_rgba(0,0,0,0.06)]">
+        <div
+          className={`fixed ${
+            isPreviewing
+              ? 'top-[max(0.75rem,env(safe-area-inset-top,0px))] sm:top-5'
+              : 'top-[calc(6rem+env(safe-area-inset-top,0px))] sm:top-28'
+          } right-[max(0.625rem,env(safe-area-inset-right,0px))] sm:right-6 z-20 pointer-events-auto flex items-center gap-1 sm:gap-1.5 animate-in fade-in duration-300`}
+        >
+          <div className="inline-flex items-center p-0.5 sm:p-1 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl rounded-full border border-black/[0.06] dark:border-white/[0.08] shadow-[0_4px_20px_rgba(0,0,0,0.06)]">
             {/* Emergency Assistance SOS */}
             {onOpenEmergencyModal && (
               <button
                 onClick={onOpenEmergencyModal}
                 aria-label="Emergency SOS"
                 title="Campus Emergency Assistance & SOS"
-                className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 active:scale-95 transition-all"
+                className="flex items-center gap-0.5 sm:gap-1 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-semibold leading-tight text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 active:scale-95 transition-all"
               >
-                <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
+                <ShieldAlert className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-rose-600" />
                 <span className="font-bold tracking-tight">SOS</span>
               </button>
             )}
@@ -1675,9 +1683,9 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
                 onClick={onOpenEventsModal}
                 aria-label="Campus Events"
                 title="Campus Events & Fests"
-                className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 active:scale-95 transition-all"
+                className="flex items-center gap-0.5 sm:gap-1 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-semibold leading-tight text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 active:scale-95 transition-all"
               >
-                <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-purple-600" />
                 <span>Events</span>
               </button>
             )}
@@ -1688,9 +1696,9 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
                 onClick={onOpenShareModal}
                 aria-label="Share Location"
                 title="Share Live Location via WhatsApp"
-                className="p-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:text-blue-600 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 active:scale-95 transition-all"
+                className="p-1 sm:p-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:text-blue-600 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 active:scale-95 transition-all"
               >
-                <Share2 className="w-3.5 h-3.5" />
+                <Share2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               </button>
             )}
           </div>
@@ -1699,35 +1707,37 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
 
       {/* 2. Apple Maps Unified Vertical 3D Navigation Capsule - Lifts above mobile bottom sheets */}
       <div
-        className={`fixed right-3 sm:right-6 ${
+        className={`fixed right-[max(0.625rem,env(safe-area-inset-right,0px))] sm:right-6 ${
           isNavigating
             ? 'bottom-28'
+            : isPreviewing
+            ? 'top-[calc(3rem+env(safe-area-inset-top,0px))] md:top-auto md:bottom-8'
             : isBottomSheetOpen
             ? 'bottom-[36dvh] md:bottom-8'
-            : 'bottom-14 md:bottom-8'
+            : 'bottom-[max(3rem,calc(env(safe-area-inset-bottom,0px)+2.25rem))] md:bottom-8'
         } z-30 pointer-events-auto transition-all duration-300 ease-out`}
       >
-        <div className="w-10 sm:w-11 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl rounded-2xl border border-black/[0.06] dark:border-white/[0.08] shadow-[0_8px_30px_rgb(0,0,0,0.08)] flex flex-col items-center overflow-hidden py-1">
+        <div className="w-8 sm:w-11 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl rounded-2xl border border-black/[0.06] dark:border-white/[0.08] shadow-[0_8px_30px_rgb(0,0,0,0.08)] flex flex-col items-center overflow-hidden py-0.5 sm:py-1">
           {/* Compass with needle */}
           <button
             onClick={handleResetNorth}
-            className="w-10 h-10 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100/60 dark:hover:bg-slate-800/60 active:scale-95 transition-all focus:outline-none"
+            className="w-8 h-8 sm:w-10 sm:h-10 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100/60 dark:hover:bg-slate-800/60 active:scale-95 transition-all focus:outline-none"
             title={`Compass: ${bearing}° (Reset North)`}
           >
             <Compass
-              className="w-5 h-5 text-red-500 transition-transform duration-200"
+              className="w-4 h-4 sm:w-5 sm:h-5 text-red-500 transition-transform duration-200"
               style={{ transform: `rotate(${-bearing}deg)` }}
             />
           </button>
 
           {!isNavigating && (
             <>
-              <div className="w-6 h-px bg-black/[0.05] dark:bg-white/[0.08] my-0.5" />
+              <div className="w-5 sm:w-6 h-px bg-black/[0.05] dark:bg-white/[0.08] my-0.5" />
 
               {/* 3D Tilt / Pitch Perspective */}
               <button
                 onClick={handleTogglePitch}
-                className={`w-10 h-8 flex items-center justify-center text-xs font-semibold transition-all hover:bg-slate-100/60 dark:hover:bg-slate-800/60 active:scale-95 ${
+                className={`w-8 h-7 sm:w-10 sm:h-8 flex items-center justify-center text-[10px] sm:text-xs font-semibold transition-all hover:bg-slate-100/60 dark:hover:bg-slate-800/60 active:scale-95 ${
                   pitch > 30 ? 'text-[#007AFF] font-bold' : 'text-slate-600 dark:text-slate-300'
                 }`}
                 title={`Perspective: ${pitch}° (Toggle 3D / 2D perspective)`}
@@ -1740,52 +1750,52 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
           {/* Recenter User GPS */}
           {userPosition && (
             <>
-              <div className="w-6 h-px bg-black/[0.05] dark:bg-white/[0.08] my-0.5" />
+              <div className="w-5 sm:w-6 h-px bg-black/[0.05] dark:bg-white/[0.08] my-0.5" />
               <button
                 onClick={handleRecenterGpsPosition}
-                className="w-10 h-10 flex items-center justify-center text-[#007AFF] hover:bg-slate-100/60 dark:hover:bg-slate-800/60 active:scale-95 transition-all focus:outline-none"
+                className="w-8 h-8 sm:w-10 sm:h-10 flex items-center justify-center text-[#007AFF] hover:bg-slate-100/60 dark:hover:bg-slate-800/60 active:scale-95 transition-all focus:outline-none"
                 title="Recenter My Location"
               >
-                <Crosshair className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+                <Crosshair className="w-3.5 h-3.5 sm:w-4.5 sm:h-4.5" />
               </button>
             </>
           )}
 
           {!isNavigating && (
             <>
-              <div className="w-6 h-px bg-black/[0.05] dark:bg-white/[0.08] my-0.5" />
+              <div className="w-5 sm:w-6 h-px bg-black/[0.05] dark:bg-white/[0.08] my-0.5" />
 
               {/* Recenter Campus Overview */}
               <button
                 onClick={handleRecenterCampus}
-                className="w-10 h-10 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 active:scale-95 transition-all hover:bg-slate-100/60 dark:hover:bg-slate-800/60 focus:outline-none"
+                className="w-8 h-8 sm:w-10 sm:h-10 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 active:scale-95 transition-all hover:bg-slate-100/60 dark:hover:bg-slate-800/60 focus:outline-none"
                 title="Recenter LPU Campus"
               >
-                <RotateCcw className="w-4 h-4 text-slate-600 dark:text-slate-400" />
+                <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-600 dark:text-slate-400" />
               </button>
             </>
           )}
 
-          <div className="w-6 h-px bg-black/[0.05] dark:bg-white/[0.08] my-0.5" />
+          <div className="w-5 sm:w-6 h-px bg-black/[0.05] dark:bg-white/[0.08] my-0.5" />
 
           {/* Zoom In */}
           <button
             onClick={handleZoomIn}
-            className="w-10 h-9 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 active:scale-95 transition-all hover:bg-slate-100/60 dark:hover:bg-slate-800/60 focus:outline-none"
+            className="w-8 h-7 sm:w-10 sm:h-9 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 active:scale-95 transition-all hover:bg-slate-100/60 dark:hover:bg-slate-800/60 focus:outline-none"
             title="Zoom in"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
 
-          <div className="w-6 h-px bg-black/[0.05] dark:bg-white/[0.08] my-0.5" />
+          <div className="w-5 sm:w-6 h-px bg-black/[0.05] dark:bg-white/[0.08] my-0.5" />
 
           {/* Zoom Out */}
           <button
             onClick={handleZoomOut}
-            className="w-10 h-9 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 active:scale-95 transition-all hover:bg-slate-100/60 dark:hover:bg-slate-800/60 focus:outline-none"
+            className="w-8 h-7 sm:w-10 sm:h-9 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 active:scale-95 transition-all hover:bg-slate-100/60 dark:hover:bg-slate-800/60 focus:outline-none"
             title="Zoom out"
           >
-            <Minus className="w-4 h-4" />
+            <Minus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
         </div>
       </div>
