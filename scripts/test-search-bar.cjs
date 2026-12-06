@@ -49,7 +49,7 @@ function run() {
 
   // 1. Approved-only data source & zero duplicates
   const emptyResults = searchService.search('');
-  assert.equal(emptyResults.length, 28, 'Curated approved search registry must contain all 28 approved locations');
+  assert.equal(emptyResults.length, 31, 'Curated approved search registry must contain all 31 approved locations');
   assert.equal(new Set(emptyResults.map((l) => l.id)).size, emptyResults.length, 'No duplicate approved locations');
   for (const loc of emptyResults) {
     assert.ok(approvedIdSet.has(loc.id), `Approved search item ${loc.id} must come from curated dataset`);
@@ -114,6 +114,15 @@ function run() {
     ['gh-7', 'gh7'],
     ['Girls Hostel 7', 'gh7'],
     ['Girls Hostel', 'gh7'],
+    ['BH11', 'bh11'],
+    ['bh-11', 'bh11'],
+    ['Boys Hostel 11', 'bh11'],
+    ['BH12', 'bh12'],
+    ['bh-12', 'bh12'],
+    ['Boys Hostel 12', 'bh12'],
+    ['BH13', 'bh13'],
+    ['bh-13', 'bh13'],
+    ['Boys Hostel 13', 'bh13'],
   ];
 
   for (const [query, expectedTopId] of positiveQueries) {
@@ -135,8 +144,8 @@ function run() {
   const hostelRes = searchService.search('hostel', { category: 'hostel_boys' });
   assert.deepEqual(
     new Set(hostelRes.map((r) => r.id)),
-    new Set(['bh1', 'bh5', 'bh6']),
-    'Hostel search must return only approved BH1, BH5, BH6'
+    new Set(['bh1', 'bh5', 'bh6', 'bh11', 'bh12', 'bh13']),
+    'Hostel search must return only approved BH1, BH5, BH6, BH11, BH12, BH13'
   );
 
   // 4. Non-existent & unapproved OSM/legacy locations MUST return [] (no similarly numbered or unrelated fallbacks)
