@@ -15,6 +15,9 @@ import {
   Plus,
   Minus,
   Crosshair,
+  ShieldAlert,
+  Sparkles,
+  Share2,
 } from 'lucide-react';
 import { LPU_CAMPUS_CENTER, LPU_CAMPUS_BOUNDS } from '../../data/campusBounds';
 import { CUSTOM_CAMPUS_BUILDINGS } from '../../data/customCampusBuildings';
@@ -117,10 +120,13 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   selectedEvent = null,
   onSelectEvent,
   showEvents = true,
+  onOpenEventsModal,
   friendShare = null,
   onSelectFriend,
   roadClosures = [],
   onSelectClosure,
+  onOpenShareModal,
+  onOpenEmergencyModal,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -1420,10 +1426,55 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         )}
       */}
 
+      {/* Top Utility Capsule (SOS, Events, Share) - Matches 3D view */}
+      {!isNavigating && (onOpenEmergencyModal || onOpenEventsModal || onOpenShareModal) && (
+        <div className="fixed top-[9.25rem] sm:top-28 right-3 sm:right-6 z-20 pointer-events-auto flex items-center gap-1.5 animate-in fade-in duration-300">
+          <div className="inline-flex items-center p-1 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl rounded-full border border-black/[0.06] dark:border-white/[0.08] shadow-[0_4px_20px_rgba(0,0,0,0.06)]">
+            {onOpenEmergencyModal && (
+              <button
+                type="button"
+                onClick={onOpenEmergencyModal}
+                aria-label="Emergency SOS"
+                title="Campus Emergency Assistance & SOS"
+                className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 active:scale-95 transition-all"
+              >
+                <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
+                <span className="font-bold tracking-tight">SOS</span>
+              </button>
+            )}
+
+            {onOpenEventsModal && (
+              <button
+                type="button"
+                onClick={onOpenEventsModal}
+                aria-label="Campus Events"
+                title="Campus Events & Fests"
+                className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 active:scale-95 transition-all"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                <span>Events</span>
+              </button>
+            )}
+
+            {onOpenShareModal && (
+              <button
+                type="button"
+                onClick={onOpenShareModal}
+                aria-label="Share Location"
+                title="Share Live Location via WhatsApp"
+                className="p-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:text-blue-600 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 active:scale-95 transition-all"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 2D Mobile-First Tactical Controls */}
       <div
         className={`absolute right-3 sm:right-6 z-20 pointer-events-auto flex flex-col items-end gap-2 ${
-          isNavigating ? 'bottom-48 sm:top-20 sm:bottom-auto' : 'top-20'
+          isNavigating ? 'bottom-48 sm:top-20 sm:bottom-auto' : 'top-[12.5rem] sm:top-40'
         }`}
       >
         {/* Admin Tactical Bar (Visible to authenticated administrators) */}
