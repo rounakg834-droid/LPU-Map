@@ -256,6 +256,26 @@ export const CUSTOM_CAMPUS_BUILDING_SEEDS: CampusBuildingSeed[] = [
     description: 'BH1 (Boys Hostel 1) anchored at exact user-supplied geographic coordinates (OSM Way 422548300).',
     extraTags: ['bh1', 'bh-1', 'bh 1', 'boys hostel 1', 'hostel'],
   },
+  {
+    id: 'campus-sports-complex',
+    name: 'Sports Complex',
+    shortName: 'Sports Complex',
+    category: 'sports',
+    lat: 31.250958614789273,
+    lng: 75.70177301259668,
+    osmId: '422737297',
+    description: 'Sports Complex campus athletics and recreation facility anchored at exact user-supplied geographic coordinates (OSM Way 422737297).',
+    extraTags: [
+      'sports complex',
+      'sports',
+      'gym',
+      'gymnasium',
+      'athletics',
+      'indoor sports',
+      'swimming pool',
+      'stadium',
+    ],
+  },
 ];
 
 export const CUSTOM_CAMPUS_BUILDINGS: CampusLocation[] = CUSTOM_CAMPUS_BUILDING_SEEDS.map(

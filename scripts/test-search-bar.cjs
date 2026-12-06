@@ -49,7 +49,7 @@ function run() {
 
   // 1. Approved-only data source & zero duplicates
   const emptyResults = searchService.search('');
-  assert.equal(emptyResults.length, 26, 'Curated approved search registry must contain all 26 approved locations');
+  assert.equal(emptyResults.length, 27, 'Curated approved search registry must contain all 27 approved locations');
   assert.equal(new Set(emptyResults.map((l) => l.id)).size, emptyResults.length, 'No duplicate approved locations');
   for (const loc of emptyResults) {
     assert.ok(approvedIdSet.has(loc.id), `Approved search item ${loc.id} must come from curated dataset`);
@@ -106,6 +106,10 @@ function run() {
     ['Baldevraj', 'baldevraj-mittal-auditorium'],
     ['lpu auditorium', 'baldevraj-mittal-auditorium'],
     ['UniMall', 'unimall'],
+    ['Sports Complex', 'campus-sports-complex'],
+    ['Sports', 'campus-sports-complex'],
+    ['gym', 'campus-sports-complex'],
+    ['athletics', 'campus-sports-complex'],
   ];
 
   for (const [query, expectedTopId] of positiveQueries) {
@@ -154,7 +158,6 @@ function run() {
     'GH-1',
     'Central Library',
     'Library',
-    'Sports Complex',
     'UniHospital',
     'Shanti Devi Auditorium',
     'Gate 2',

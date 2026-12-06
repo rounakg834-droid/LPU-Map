@@ -224,6 +224,12 @@ export class SearchService {
       'bh-5': ['bh5'],
       bh6: ['bh6'],
       'bh-6': ['bh6'],
+      sports: ['campus-sports-complex'],
+      'sports complex': ['campus-sports-complex'],
+      gym: ['campus-sports-complex'],
+      gymnasium: ['campus-sports-complex'],
+      athletics: ['campus-sports-complex'],
+      stadium: ['campus-sports-complex'],
     };
 
     const explicitBlockNumberQuery = trimmed.match(/^(?:block|building)\s+(\d+[a-z]?)$/i);

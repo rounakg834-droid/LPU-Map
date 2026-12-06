@@ -114,7 +114,7 @@ function run() {
   });
 
   const manualLabels = getManualLabeledLocations(CAMPUS_LOCATIONS);
-  assert.equal(manualLabels.length, 26, 'Exactly 26 manually added/confirmed campus locations should show labels');
+  assert.equal(manualLabels.length, 27, 'Exactly 27 manually added/confirmed campus locations should show labels');
 
   const expectedIds = [
     'lpu-main-gate',
@@ -143,6 +143,7 @@ function run() {
     'campus-block-43',
     'campus-block-44',
     'campus-food-court',
+    'campus-sports-complex',
   ];
   for (const id of expectedIds) {
     assert.ok(manualLabels.some((l) => l.id === id), `Expected manual label "${id}" to appear`);
