@@ -143,7 +143,8 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
             <span className="text-xs font-semibold">{searchingLabel}</span>
           </div>
         ) : routePlan?.status === 'available' ? (
-          <div className="space-y-3 flex-1 min-h-0 overflow-y-auto pr-0.5">
+          <div className="flex flex-col gap-3 flex-1 min-h-0">
+            <div className="space-y-3 flex-1 min-h-0 overflow-y-auto pr-0.5">
             {isLoading && (
               <div className="px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs font-semibold flex items-center gap-2">
                 <Loader2 className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
@@ -208,9 +209,14 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
                             >
                               Route {idx + 1}
                             </span>
-                            {idx === 0 && (
+                            {(opt.isRecommended || (idx === 0 && !availableOptions.some((o) => o.isRecommended))) && (
                               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">
-                                Fastest
+                                Recommended
+                              </span>
+                            )}
+                            {selectedMode === 'walking' && typeof opt.pedestrianSharePercent === 'number' && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-sky-100/90 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300">
+                                {opt.pedestrianSharePercent}% footpath
                               </span>
                             )}
                             <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
@@ -241,6 +247,61 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Key Decision Junctions between alternative routes */}
+            {availableOptions.length > 1 &&
+              routePlan.junctionChoices &&
+              routePlan.junctionChoices.length > 0 && (
+                <div
+                  className="p-2.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/45 border border-slate-200/80 dark:border-slate-700/80 space-y-1.5"
+                  data-testid="junction-choices-panel"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Junction Choices
+                    </span>
+                    <span className="text-[10px] font-medium text-slate-400">
+                      Tap to switch at fork
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {routePlan.junctionChoices.slice(0, 2).map((junc) => (
+                      <div
+                        key={junc.id}
+                        className="text-[11px] bg-white/80 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/60 rounded-xl px-2.5 py-1.5 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-800 dark:text-slate-200 truncate">
+                            {junc.junctionName}
+                          </span>
+                          <span className="text-[10px] font-semibold text-slate-400 whitespace-nowrap">
+                            {junc.distanceFromStartMeters > 10
+                              ? `${junc.distanceFromStartMeters} m ahead`
+                              : 'At start junction'}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-600 dark:text-slate-300 truncate">
+                          <span className="font-semibold text-blue-600 dark:text-blue-400">Current:</span>{' '}
+                          {junc.selectedAction}
+                        </p>
+                        <button
+                          type="button"
+                          data-testid={`junction-switch-btn-${junc.alternativeRouteIndex}`}
+                          onClick={() => onSelectRouteOption?.(junc.alternativeRouteIndex)}
+                          className="w-full text-left text-[10px] font-semibold text-sky-700 dark:text-sky-300 hover:text-blue-700 dark:hover:text-blue-200 bg-sky-50/80 dark:bg-sky-950/40 hover:bg-sky-100/80 px-2 py-1 rounded-lg transition flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <span className="truncate">Or: {junc.alternativeAction}</span>
+                          <span className="font-bold whitespace-nowrap">
+                            {junc.distanceDeltaMeters >= 0
+                              ? `+${junc.distanceDeltaMeters} m`
+                              : `${junc.distanceDeltaMeters} m`}
+                          </span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
             {/* Notes / Accessibility Notice */}
             {routePlan.accessibilityNotice && (
@@ -299,11 +360,12 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
                 )}
               </div>
             )}
+            </div>
 
-            {/* Prominent Google Maps Style START NAVIGATION Button */}
+            {/* Prominent Google Maps Style START NAVIGATION Button (always pinned & visible) */}
             <button
               onClick={() => onStartNavigation(routePlan)}
-              className="w-full py-3.5 px-5 rounded-2xl bg-[#007AFF] hover:bg-[#0071E3] active:scale-98 text-white font-extrabold text-sm flex items-center justify-center gap-2.5 shadow-lg shadow-blue-500/30 transition-all cursor-pointer"
+              className="flex-shrink-0 w-full py-3.5 px-5 rounded-2xl bg-[#007AFF] hover:bg-[#0071E3] active:scale-98 text-white font-extrabold text-sm flex items-center justify-center gap-2.5 shadow-lg shadow-blue-500/30 transition-all cursor-pointer"
             >
               <Navigation className="w-5 h-5 fill-white text-white" />
               <span>START LIVE NAVIGATION</span>

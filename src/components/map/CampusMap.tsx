@@ -246,10 +246,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
             'line-join': 'round',
           },
           paint: {
-            'line-color': '#0284c7', // Cyan/Sky blue walkway
-            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 1.5, 17, 3, 19, 4.5],
+            'line-color': '#0284c7', // Underlying pedestrian network (subtle sky blue dashed)
+            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 1.3, 17, 2.5, 19, 3.8],
             'line-dasharray': [2, 1.5],
-            'line-opacity': 0.85,
+            'line-opacity': 0.72,
           },
         });
       }
@@ -428,10 +428,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
             'line-join': 'round',
           },
           paint: {
-            'line-color': '#60a5fa',
+            'line-color': '#38bdf8',
             'line-width': ['interpolate', ['linear'], ['zoom'], 14, 4, 17, 6.5, 19, 9],
-            'line-dasharray': [2.2, 1.8],
-            'line-opacity': 0.92,
+            'line-dasharray': [2.4, 1.8],
+            'line-opacity': 0.95,
           },
         });
       }
@@ -492,8 +492,8 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           },
           paint: {
             'line-color': '#3b82f6',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 4.5, 17, 8, 19, 11],
-            'line-opacity': 0.98,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 5, 17, 8.5, 19, 11.5],
+            'line-opacity': 1,
           },
         });
       }

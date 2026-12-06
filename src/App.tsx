@@ -914,7 +914,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         .calculateRouteOptions(userCoord, currentRoute.destination, currentRoute.mode, activeRoutingEngine, {
           signal: controller.signal,
           landmarks: campusLocations,
-          maxOptions: 3,
+          maxOptions: 4,
           onPhaseChange: (phase) => {
             if (reqId === rerouteRequestSeqRef.current && isNavigatingRef.current) {
               setRerouteSearchPhase(phase);

@@ -3,6 +3,7 @@ import {
   NavigationMode,
   NavigationModeConfig,
   RouteAlternativesResult,
+  RouteJunctionChoice,
   RoutePlan,
   TurnInstruction,
   ManeuverType,
@@ -497,8 +498,72 @@ export class RoutingService implements IRoutingService {
     return bestNode;
   }
 
+  /**
+   * Identifies dedicated campus pedestrian pathways (rendered as blue dashed footpaths on the map).
+   */
+  public isDedicatedPedestrianEdge(edge: CampusGraphEdge): boolean {
+    const hw = (edge.highwayType || '').toLowerCase();
+    const cat = (edge.category || '').toLowerCase();
+    return (
+      hw === 'footway' ||
+      hw === 'pedestrian' ||
+      hw === 'path' ||
+      hw === 'living_street' ||
+      hw === 'cycleway' ||
+      cat === 'pedestrian_walkway' ||
+      cat === 'footpath'
+    );
+  }
+
+  /**
+   * Identifies verified white campus roads where pedestrian crossing/walking is explicitly permitted and safe.
+   * High-speed or unverified vehicular roads are excluded.
+   */
+  public isPermittedWhiteRoadConnector(edge: CampusGraphEdge): boolean {
+    if (this.isDedicatedPedestrianEdge(edge)) return false;
+    if (!edge.allowedModes.includes('walking')) return false;
+    if (edge.isVerified === false) return false;
+    if (edge.buildingCollision?.collides) return false;
+    const hw = (edge.highwayType || '').toLowerCase();
+    if (
+      hw === 'motorway' ||
+      hw === 'motorway_link' ||
+      hw === 'trunk' ||
+      hw === 'trunk_link' ||
+      hw === 'primary' ||
+      hw === 'primary_link'
+    ) {
+      return false;
+    }
+    if ((edge.maxSpeedKmh ?? 20) > 40) return false;
+    return true;
+  }
+
+  /**
+   * Weighted pedestrian A* traversal cost (meters):
+   * - Priority 1 (1.0x): Verified blue pedestrian footpaths/walkways
+   * - Priority 2 (1.18x): Quiet internal campus service/residential/unclassified white-road connectors
+   * - Priority 3 (1.35x): Verified arterial campus road links (used only when no safer/shorter walkway exists)
+   * Every multiplier >= 1.0 keeps the straight-line Haversine heuristic strictly admissible.
+   */
+  public getWalkingEdgeWeight(edge: CampusGraphEdge): number {
+    if (this.isDedicatedPedestrianEdge(edge)) {
+      return edge.distanceMeters;
+    }
+    const hw = (edge.highwayType || '').toLowerCase();
+    const isArterial =
+      hw === 'tertiary' ||
+      hw === 'secondary' ||
+      edge.category === 'main_road' ||
+      (edge.maxSpeedKmh ?? 20) > 25;
+    return isArterial ? edge.distanceMeters * 1.35 : edge.distanceMeters * 1.18;
+  }
+
   private isEdgePermittedForMode(edge: CampusGraphEdge, mode: NavigationMode): boolean {
     if (!edge.allowedModes.includes(mode)) return false;
+    if (mode === 'walking') {
+      return this.isDedicatedPedestrianEdge(edge) || this.isPermittedWhiteRoadConnector(edge);
+    }
     if (mode === 'wheelchair') {
       if (!edge.isWheelchairAccessible) return false;
       if (edge.surface === 'gravel' || edge.surface === 'unpaved') return false;
@@ -600,6 +665,11 @@ export class RoutingService implements IRoutingService {
       const aCollides = a.edge.buildingCollision?.collides ? 1 : 0;
       const bCollides = b.edge.buildingCollision?.collides ? 1 : 0;
       if (aCollides !== bCollides) return aCollides - bCollides;
+      if (mode === 'walking' && Math.abs(a.distanceMeters - b.distanceMeters) <= 4) {
+        const aPed = this.isDedicatedPedestrianEdge(a.edge) ? 0 : 1;
+        const bPed = this.isDedicatedPedestrianEdge(b.edge) ? 0 : 1;
+        if (aPed !== bPed) return aPed - bPed;
+      }
       return a.distanceMeters - b.distanceMeters;
     });
 
@@ -744,8 +814,8 @@ export class RoutingService implements IRoutingService {
         );
         if (isClosed) continue;
 
-        // Calculate traversal cost with building collision and alternative penalties
-        let edgeWeight = edge.distanceMeters;
+        // Calculate traversal cost prioritizing blue pedestrian paths, collision safety & alternative diversity
+        let edgeWeight = mode === 'walking' ? this.getWalkingEdgeWeight(edge) : edge.distanceMeters;
         if (edge.buildingCollision?.collides) {
           edgeWeight += 10000; // Heavily penalize segments crossing building footprints to prefer safe perimeter paths
         }
@@ -1003,7 +1073,7 @@ export class RoutingService implements IRoutingService {
       landmarks?: CampusLocation[];
     }
   ): Promise<RouteAlternativesResult> {
-    const maxOptions = Math.max(1, Math.min(3, options?.maxOptions ?? 3));
+    const maxOptions = Math.max(1, Math.min(4, options?.maxOptions ?? 3));
     const landmarks =
       options?.landmarks && options.landmarks.length > 0
         ? options.landmarks
@@ -1756,7 +1826,7 @@ export class RoutingService implements IRoutingService {
 
     const usedLabels = new Set<string>();
 
-    return ordered.map((route, idx) => {
+    const describedRoutes = ordered.map((route, idx) => {
       const nearby = proximitiesPerRoute[idx];
       const otherProximities = proximitiesPerRoute.filter((_, j) => j !== idx);
 
@@ -1886,6 +1956,200 @@ export class RoutingService implements IRoutingService {
         corridorLabel,
         routeSummary,
         viaLandmarks,
+      };
+    });
+
+    if (describedRoutes.length === 0) return [];
+
+    // Identify recommended shortest+safest route (balancing distance & dedicated blue pedestrian path usage)
+    let bestRecIdx = 0;
+    let bestRecScore = Infinity;
+    describedRoutes.forEach((origRoute, idx) => {
+      const score =
+        origRoute.distanceMeters *
+        (origRoute.mode === 'walking'
+          ? 1 - Math.min(0.12, ((origRoute.pedestrianSharePercent ?? 80) / 100) * 0.12)
+          : 1);
+      if (score < bestRecScore) {
+        bestRecScore = score;
+        bestRecIdx = idx;
+      }
+    });
+
+    const annotated = describedRoutes.map((orig, idx) => ({
+      ...orig,
+      isRecommended: idx === bestRecIdx,
+    }));
+
+    return this.attachJunctionChoicesToRoutes(annotated, dedupedLandmarks);
+  }
+
+  private formatJunctionTurnPhrase(deltaDegrees: number): string {
+    let delta = ((deltaDegrees + 180) % 360 + 360) % 360 - 180;
+    if (Math.abs(delta) <= 26) return 'Continue straight';
+    if (delta > 26 && delta <= 65) return 'Keep right';
+    if (delta > 65 && delta <= 135) return 'Turn right';
+    if (delta > 135) return 'Sharp right';
+    if (delta < -26 && delta >= -65) return 'Keep left';
+    if (delta < -65 && delta >= -135) return 'Turn left';
+    return 'Sharp left';
+  }
+
+  private getPointAlongPolylineAtOffset(
+    polyline: Coordinates[],
+    startIdx: number,
+    forwardMeters: number
+  ): Coordinates {
+    let accumulated = 0;
+    for (let i = startIdx; i < polyline.length - 1; i++) {
+      const segLen = this.calculateStraightLineMeters(polyline[i], polyline[i + 1]);
+      if (accumulated + segLen >= forwardMeters || i === polyline.length - 2) {
+        return polyline[i + 1];
+      }
+      accumulated += segLen;
+    }
+    return polyline[polyline.length - 1];
+  }
+
+  /**
+   * Identifies meaningful major decision junctions where alternative walking routes diverge,
+   * avoiding clutter at minor graph nodes.
+   */
+  public attachJunctionChoicesToRoutes(
+    routes: RoutePlan[],
+    landmarks: CampusLocation[]
+  ): RoutePlan[] {
+    if (routes.length < 2) {
+      return routes.map((r) => ({ ...r, junctionChoices: [] }));
+    }
+
+    return routes.map((selectedRoute, selIdx) => {
+      const selCoords = selectedRoute.pathCoordinates;
+      if (selCoords.length < 2) return { ...selectedRoute, junctionChoices: [] };
+
+      const choices: RouteJunctionChoice[] = [];
+
+      for (let altIdx = 0; altIdx < routes.length; altIdx++) {
+        if (altIdx === selIdx) continue;
+        const altRoute = routes[altIdx];
+        const altCoords = altRoute.pathCoordinates;
+        if (altCoords.length < 2) continue;
+
+        // Find last shared point before genuine divergence (>12m)
+        let forkIdx = 0;
+        let sawDivergence = false;
+        let maxPostForkDiv = 0;
+
+        for (let k = 0; k < selCoords.length; k++) {
+          const snap = this.snapPointToPolyline(selCoords[k], altCoords, 500);
+          if (!sawDivergence) {
+            if (snap.distanceToRoute <= 11) {
+              forkIdx = k;
+            } else {
+              sawDivergence = true;
+              maxPostForkDiv = Math.max(maxPostForkDiv, snap.distanceToRoute);
+            }
+          } else {
+            maxPostForkDiv = Math.max(maxPostForkDiv, snap.distanceToRoute);
+          }
+        }
+
+        if (!sawDivergence || maxPostForkDiv < 15) continue;
+
+        const forkCoord = selCoords[forkIdx];
+        // Distance from start to junction along selected polyline
+        let distFromStart = 0;
+        for (let i = 1; i <= forkIdx; i++) {
+          distFromStart += this.calculateStraightLineMeters(selCoords[i - 1], selCoords[i]);
+        }
+
+        // Skip duplicate fork locations for nearly co-located branches (<18m apart)
+        if (
+          choices.some(
+            (existing) =>
+              existing.alternativeRouteIndex === altIdx ||
+              this.calculateStraightLineMeters(existing.coordinates, forkCoord) < 18
+          )
+        ) {
+          continue;
+        }
+
+        const altForkSnap = this.snapPointToPolyline(forkCoord, altCoords, 500);
+        const selAhead = this.getPointAlongPolylineAtOffset(selCoords, Math.min(forkIdx, selCoords.length - 2), 24);
+        const altAhead = this.getPointAlongPolylineAtOffset(
+          altCoords,
+          Math.min(altForkSnap.segmentIndex, altCoords.length - 2),
+          24
+        );
+
+        const selBearing = this.getBearing(forkCoord, selAhead);
+        const altBearing = this.getBearing(forkCoord, altAhead);
+
+        let selectedAction = `Continue via ${selectedRoute.corridorLabel || 'selected path'}`;
+        let alternativeAction = `Turn towards ${altRoute.corridorLabel || `Route ${altIdx + 1}`}`;
+
+        if (distFromStart >= 15 && forkIdx >= 1) {
+          const prevCoord = selCoords[Math.max(0, forkIdx - 1)];
+          const approachBearing = this.getBearing(prevCoord, forkCoord);
+          const selPhrase = this.formatJunctionTurnPhrase(selBearing - approachBearing);
+          let altPhrase = this.formatJunctionTurnPhrase(altBearing - approachBearing);
+          if (altPhrase === selPhrase) {
+            const relTurn = this.formatJunctionTurnPhrase(altBearing - selBearing);
+            altPhrase = relTurn === 'Continue straight' ? 'Take parallel branch' : relTurn;
+          }
+          selectedAction = `${selPhrase} (${selectedRoute.corridorLabel || 'selected corridor'})`;
+          alternativeAction = `${altPhrase} towards ${altRoute.corridorLabel || `Route ${altIdx + 1}`}`;
+        } else {
+          const relTurn = this.formatJunctionTurnPhrase(altBearing - selBearing);
+          const selTurnPhrase =
+            Math.abs(((altBearing - selBearing + 180) % 360 + 360) % 360 - 180) <= 26
+              ? `Head ${this.getCardinalDirection(selBearing)}`
+              : 'Continue straight';
+          const altTurnPhrase =
+            relTurn === 'Continue straight' ? `Head ${this.getCardinalDirection(altBearing)}` : relTurn;
+          selectedAction = `${selTurnPhrase} (${selectedRoute.corridorLabel || 'selected corridor'})`;
+          alternativeAction = `${altTurnPhrase} towards ${altRoute.corridorLabel || `Route ${altIdx + 1}`}`;
+        }
+
+        // Name junction from nearby registered landmark or intersecting street name
+        let nearestLmName: string | null = null;
+        let nearestLmDist = 48;
+        for (const lm of landmarks) {
+          if (!lm.coordinates) continue;
+          const d = this.calculateStraightLineMeters(forkCoord, lm.coordinates);
+          if (d < nearestLmDist) {
+            nearestLmDist = d;
+            nearestLmName = lm.shortName || lm.name;
+          }
+        }
+        const nearInst = selectedRoute.instructions.find(
+          (inst) => inst.coordinates && this.calculateStraightLineMeters(forkCoord, inst.coordinates) <= 24
+        );
+        const junctionName = nearestLmName
+          ? `Junction near ${nearestLmName}`
+          : nearInst?.pathName && nearInst.pathName !== 'Campus Pathway'
+          ? `${nearInst.pathName} Junction`
+          : `Campus Pathway Junction`;
+
+        choices.push({
+          id: `junc_${selIdx}_${altIdx}`,
+          junctionName,
+          coordinates: forkCoord,
+          distanceFromStartMeters: Math.round(distFromStart),
+          selectedAction,
+          alternativeAction,
+          alternativeRouteIndex: altIdx,
+          alternativeRouteId: altRoute.id,
+          alternativeCorridorLabel: altRoute.corridorLabel,
+          distanceDeltaMeters: Math.round(altRoute.distanceMeters - selectedRoute.distanceMeters),
+        });
+
+        if (choices.length >= 2) break;
+      }
+
+      return {
+        ...selectedRoute,
+        junctionChoices: choices,
       };
     });
   }
@@ -2383,6 +2647,34 @@ export class RoutingService implements IRoutingService {
           break;
         }
 
+        let pedestrianPathMeters = 0;
+        let permittedRoadMeters = 0;
+        let arterialRoadMeters = 0;
+        for (const edge of pathResult.edges) {
+          if (this.isDedicatedPedestrianEdge(edge)) {
+            pedestrianPathMeters += edge.distanceMeters;
+          } else {
+            permittedRoadMeters += edge.distanceMeters;
+            const hw = (edge.highwayType || '').toLowerCase();
+            if (hw === 'tertiary' || hw === 'secondary' || edge.category === 'main_road') {
+              arterialRoadMeters += edge.distanceMeters;
+            }
+          }
+        }
+        const totalEdgeMeters = Math.max(1, pedestrianPathMeters + permittedRoadMeters);
+        const pedestrianSharePercent = Math.round((pedestrianPathMeters / totalEdgeMeters) * 100);
+        const safetyScore = Math.max(
+          55,
+          Math.min(
+            100,
+            Math.round(
+              72 +
+                (pedestrianSharePercent / 100) * 28 -
+                (arterialRoadMeters / totalEdgeMeters) * 18
+            )
+          )
+        );
+
         const plan: RoutePlan = {
           origin: effectiveOrigin,
           destination,
@@ -2395,6 +2687,10 @@ export class RoutingService implements IRoutingService {
           instructions,
           isVerifiedRoute: true,
           edgeIds: pathResult.edges.map((e) => e.id),
+          pedestrianPathMeters: Math.round(pedestrianPathMeters),
+          permittedRoadMeters: Math.round(permittedRoadMeters),
+          pedestrianSharePercent,
+          safetyScore,
           notes: [carNotice, offCampusNotice, entranceNotice, this.getRouteStatusMessage(mode)].filter(Boolean).join(' '),
           accessibilityNotice:
             mode === 'wheelchair'
@@ -2428,12 +2724,27 @@ export class RoutingService implements IRoutingService {
     };
 
     const maxPairAttempts = Math.min(10, candidatePairs.length);
+    let firstValidPairIdx = -1;
     for (let pairIdx = 0; pairIdx < maxPairAttempts; pairIdx++) {
       const pair = candidatePairs[pairIdx];
       const primaryRes = compileCandidate(pair.startCand, pair.destCand);
       if (primaryRes) {
-        acceptCandidate(primaryRes, pair);
-        break;
+        if (firstValidPairIdx === -1) {
+          firstValidPairIdx = pairIdx;
+        }
+        if (maxOptions === 1) {
+          if (
+            collected.length === 0 ||
+            primaryRes.plan.distanceMeters < collected[0].plan.distanceMeters - 25
+          ) {
+            collected[0] = { ...primaryRes, pair };
+          }
+        } else {
+          acceptCandidate(primaryRes, pair);
+        }
+        if (pairIdx >= firstValidPairIdx + 2 || collected.length >= maxOptions) {
+          break;
+        }
       }
     }
 
@@ -2505,7 +2816,18 @@ export class RoutingService implements IRoutingService {
     }
 
     if (collected.length > 0) {
-      collected.sort((a, b) => a.plan.distanceMeters - b.plan.distanceMeters);
+      collected.sort((a, b) => {
+        if (mode !== 'walking') {
+          return a.plan.distanceMeters - b.plan.distanceMeters;
+        }
+        const scoreA =
+          a.plan.distanceMeters *
+          (1 - Math.min(0.12, ((a.plan.pedestrianSharePercent ?? 80) / 100) * 0.12));
+        const scoreB =
+          b.plan.distanceMeters *
+          (1 - Math.min(0.12, ((b.plan.pedestrianSharePercent ?? 80) / 100) * 0.12));
+        return scoreA - scoreB || a.plan.distanceMeters - b.plan.distanceMeters;
+      });
       return collected.slice(0, maxOptions).map((c, idx) => ({
         ...c.plan,
         id: c.plan.id || `route_opt_${idx}`,

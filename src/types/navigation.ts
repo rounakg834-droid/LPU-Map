@@ -51,12 +51,31 @@ export interface TurnInstruction {
   startShapeIndex?: number;
 }
 
+export interface RouteJunctionChoice {
+  id: string;
+  junctionName: string;
+  coordinates: Coordinates;
+  distanceFromStartMeters: number;
+  selectedAction: string;
+  alternativeAction: string;
+  alternativeRouteIndex: number;
+  alternativeRouteId?: string;
+  alternativeCorridorLabel?: string;
+  distanceDeltaMeters: number;
+}
+
 export interface RoutePlan {
   id?: string;
   corridorLabel?: string;
   routeSummary?: string;
   viaLandmarks?: string[];
   edgeIds?: string[];
+  pedestrianPathMeters?: number;
+  permittedRoadMeters?: number;
+  pedestrianSharePercent?: number;
+  safetyScore?: number;
+  isRecommended?: boolean;
+  junctionChoices?: RouteJunctionChoice[];
   origin: Coordinates | null;
   destination: CampusLocation;
   mode: NavigationMode;
