@@ -3,6 +3,8 @@ import osmHighwaysRaw from '../data/osm_highways.geojson.json';
 import campusRoadNet from '../data/campusRoadNetwork.json';
 import { CampusLocation } from '../types/location';
 import { getBuildingSafeDisplayHighwaysGeoJson } from '../utils/walkwayBuildingClearance';
+import { getCustomCampusRoadDisplayFeatures } from '../data/customCampusRoads';
+import { roadNetworkService } from './roadNetworkService';
 
 export interface OsmBuildingProperties {
   id: string;
@@ -45,9 +47,16 @@ export class OsmBuildingsService {
   private static instance: OsmBuildingsService;
   private buildingsData: OsmBuildingCollection = osmBuildingsRaw as unknown as OsmBuildingCollection;
   private highwaysData: any = osmHighwaysRaw;
+  private baseSafeHighwaysData: any | null = null;
   private displayHighwaysData: any | null = null;
 
-  private constructor() {}
+  private constructor() {
+    if (typeof roadNetworkService?.subscribe === 'function') {
+      roadNetworkService.subscribe(() => {
+        this.displayHighwaysData = null;
+      });
+    }
+  }
 
   public static getInstance(): OsmBuildingsService {
     if (!OsmBuildingsService.instance) {
@@ -65,11 +74,25 @@ export class OsmBuildingsService {
   }
 
   public getDisplayHighwaysGeoJson(): any {
-    if (!this.displayHighwaysData) {
-      this.displayHighwaysData = getBuildingSafeDisplayHighwaysGeoJson(
+    if (!this.baseSafeHighwaysData) {
+      this.baseSafeHighwaysData = getBuildingSafeDisplayHighwaysGeoJson(
         this.highwaysData,
         this.buildingsData
       );
+    }
+    if (!this.displayHighwaysData) {
+      const customFeatures =
+        typeof getCustomCampusRoadDisplayFeatures === 'function' &&
+        typeof roadNetworkService?.getSegments === 'function'
+          ? getCustomCampusRoadDisplayFeatures(roadNetworkService.getSegments())
+          : [];
+      this.displayHighwaysData = {
+        ...this.baseSafeHighwaysData,
+        features: [
+          ...(this.baseSafeHighwaysData.features || []),
+          ...customFeatures,
+        ],
+      };
     }
     return this.displayHighwaysData;
   }

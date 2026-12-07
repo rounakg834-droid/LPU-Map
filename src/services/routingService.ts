@@ -1100,8 +1100,69 @@ export class RoutingService implements IRoutingService {
       startShapeIndex: 0,
     });
 
-    // Intermediate turn instructions using road geometry tangents & monotonic polyline indices
+    // Intermediate turn instructions along interior sharp bends AND graph junctions (monotonic polyline indices)
     let searchShapeFrom = 0;
+    const emitInteriorVertexTurns = (edge: CampusGraphEdge | undefined, edgeIdx: number) => {
+      const geom = edge?.geometry;
+      if (!geom || geom.length < 3) return;
+      for (let v = 1; v < geom.length - 1; v++) {
+        const prevPt = geom[v - 1];
+        const turnPt = geom[v];
+        const nextPt = geom[v + 1];
+        if (
+          this.calculateExactDistanceMeters(prevPt, turnPt) < 4 ||
+          this.calculateExactDistanceMeters(turnPt, nextPt) < 4
+        ) {
+          continue;
+        }
+        const bIn = this.getExactBearing(prevPt, turnPt);
+        const bOut = this.getExactBearing(turnPt, nextPt);
+        let vDelta = bOut - bIn;
+        if (vDelta > 180) vDelta -= 360;
+        if (vDelta < -180) vDelta += 360;
+        if (Math.abs(vDelta) < 42) continue;
+
+        const shapeIdx = findMonotonicShapeIndex(turnPt, searchShapeFrom);
+        const prevStartIdx = instructions[instructions.length - 1]?.startShapeIndex ?? 0;
+        if (cumPolyDist[shapeIdx] - cumPolyDist[prevStartIdx] < 6) continue;
+
+        let vManeuver: ManeuverType = 'turn_right';
+        let vAction = 'Turn right to continue on';
+        if (vDelta > 125 && vDelta <= 165) {
+          vManeuver = 'sharp_right';
+          vAction = 'Sharp right to continue on';
+        } else if (vDelta > 165 || vDelta < -165) {
+          vManeuver = vDelta >= 0 ? 'sharp_right' : 'sharp_left';
+          vAction = 'Make a U-turn on';
+        } else if (vDelta > 0 && vDelta <= 55) {
+          vManeuver = 'slight_right';
+          vAction = 'Slight right to continue on';
+        } else if (vDelta < -125 && vDelta >= -165) {
+          vManeuver = 'sharp_left';
+          vAction = 'Sharp left to continue on';
+        } else if (vDelta < 0 && vDelta >= -55) {
+          vManeuver = 'slight_left';
+          vAction = 'Slight left to continue on';
+        } else if (vDelta < 0) {
+          vManeuver = 'turn_left';
+          vAction = 'Turn left to continue on';
+        }
+
+        searchShapeFrom = shapeIdx;
+        instructions.push({
+          id: `inst_${edgeIdx}_v${v}`,
+          instruction: `${vAction} ${edge?.pathName || 'Campus Pathway'}`,
+          maneuver: vManeuver,
+          distanceMeters: 0, // Backfilled cleanly below
+          durationSeconds: 0,
+          coordinates: polyline[shapeIdx] || turnPt,
+          pathName: edge?.pathName || 'Campus Pathway',
+          startShapeIndex: shapeIdx,
+        });
+      }
+    };
+
+    emitInteriorVertexTurns(edges[0], 0);
     for (let i = 1; i < pathNodes.length - 1; i++) {
       const prevNode = pathNodes[i - 1];
       const currNode = pathNodes[i];
@@ -1167,6 +1228,8 @@ export class RoutingService implements IRoutingService {
           });
         }
       }
+
+      emitInteriorVertexTurns(nextEdge, i);
     }
 
     // Final arrival instruction
@@ -1328,24 +1391,45 @@ export class RoutingService implements IRoutingService {
         return valhallaResult;
       }
       if (valhallaResult.primaryRoute.status === 'available') {
+        const valhallaBestDist = valhallaResult.primaryRoute.distanceMeters || Infinity;
         let merged = [...valhallaResult.routes];
-        if (
-          merged.length < maxOptions &&
-          (mode === 'walking' || mode === 'bike') &&
-          (!origin || this.isWithinCampus(origin))
-        ) {
+        const destCoord = destination.entranceCoordinates || destination.coordinates;
+        const canQueryCampusGraph =
+          (mode === 'walking' || mode === 'bike' || mode === 'car') &&
+          (!origin || this.isWithinCampus(origin)) &&
+          (!destCoord || this.isWithinCampus(destCoord));
+
+        if (canQueryCampusGraph) {
           const graphOptions = await this.findCampusGraphRouteAlternatives(
             origin,
             destination,
             mode,
             maxOptions
           );
+          const customRoutesToPromote: RoutePlan[] = [];
+          const otherGraphRoutes: RoutePlan[] = [];
+
           for (const gRoute of graphOptions) {
+            if (gRoute.status !== 'available') continue;
+            const usesCustomRoad = Boolean(
+              gRoute.edgeIds?.some((id) => id.startsWith('custom_'))
+            );
+            if (usesCustomRoad && gRoute.distanceMeters <= valhallaBestDist * 1.15) {
+              customRoutesToPromote.push(gRoute);
+            } else {
+              otherGraphRoutes.push(gRoute);
+            }
+          }
+
+          for (const cRoute of customRoutesToPromote.reverse()) {
+            if (merged.every((existing) => this.areRoutesGenuinelyDistinct(existing, cRoute))) {
+              merged.unshift(cRoute);
+            }
+          }
+
+          for (const gRoute of otherGraphRoutes) {
             if (merged.length >= maxOptions) break;
-            if (
-              gRoute.status === 'available' &&
-              merged.every((existing) => this.areRoutesGenuinelyDistinct(existing, gRoute))
-            ) {
+            if (merged.every((existing) => this.areRoutesGenuinelyDistinct(existing, gRoute))) {
               merged.push(gRoute);
             }
           }
@@ -2415,6 +2499,13 @@ export class RoutingService implements IRoutingService {
       snap: typeof snappedDest;
     }> = [];
     for (const s of destSnapCandidates) {
+      if (
+        destination.entranceCoordinates &&
+        destTargetCoord &&
+        this.calculateStraightLineMeters(destTargetCoord, s.nearestNode.coords) > destSnapRadius
+      ) {
+        continue;
+      }
       if (!destPool.some((p) => p.node.id === s.nearestNode.id)) {
         destPool.push({ node: s.nearestNode, snap: destination.entranceCoordinates ? null : s });
       }
@@ -2556,7 +2647,21 @@ export class RoutingService implements IRoutingService {
         'gate-2',
       ].includes(destination.id);
 
-      if (isPedestrianOnly && !carModeConfig?.allowedOnPedestrianSpine) {
+      const bestCarSnap = destSnapCandidates[0];
+      const isDirectlyVehicleAccessible = Boolean(
+        bestCarSnap &&
+          bestCarSnap.distanceMeters <= 45 &&
+          bestCarSnap.edge.allowedModes.includes('car') &&
+          (destination.category === 'hostel_boys' ||
+            destination.category === 'hostel_girls' ||
+            destination.category === 'sports' ||
+            destination.category === 'gate' ||
+            destination.category === 'parking' ||
+            destination.category === 'medical' ||
+            bestCarSnap.edge.id.startsWith('custom_'))
+      );
+
+      if (isPedestrianOnly && !isDirectlyVehicleAccessible && !carModeConfig?.allowedOnPedestrianSpine) {
         // Find nearest parking to destination
         const parkingNodes = ['10211981074', 'n_gate1_parking'].filter((id) => Boolean(this.graph.nodes[id]));
         let bestParkingId = parkingNodes[0] || '10211981074';

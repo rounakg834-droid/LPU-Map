@@ -10,13 +10,23 @@ import {
   CAMPUS_ROAD_NETWORK,
 } from '../data/campusRoadNetwork';
 import { CampusGraphNode, CampusGraphEdge, CampusRouteGraph } from '../types/routing';
+import { mergeCustomCampusRoadsIntoNetwork } from '../data/customCampusRoads';
 import { authService } from './authService';
 
 export interface RoadAuditLogEntry {
   id: string;
   timestamp: string;
   adminEmail: string;
-  action: 'edit_segment' | 'add_segment' | 'import_file' | 'connect_nodes' | 'publish_version' | 'restore_version' | 'reset_base';
+  action:
+    | 'edit_segment'
+    | 'add_segment'
+    | 'import_file'
+    | 'connect_nodes'
+    | 'publish_version'
+    | 'restore_version'
+    | 'reset_base'
+    | 'toggle_segment'
+    | 'delete_segment';
   segmentId?: string;
   details: string;
 }
@@ -73,16 +83,63 @@ export interface NetworkDiagnosticReport {
 const STORAGE_KEY_CUSTOM_NETWORK = 'lpu_custom_road_network';
 const STORAGE_KEY_AUDIT_LOG = 'lpu_road_network_audit_log';
 const STORAGE_KEY_SNAPSHOTS = 'lpu_road_network_snapshots';
+const STORAGE_KEY_DELETED_SEGMENTS = 'lpu_road_network_deleted_ids';
 
 export class RoadNetworkService {
   private network: CampusRoadNetworkData;
   private auditLog: RoadAuditLogEntry[] = [];
   private snapshots: Array<{ version: string; date: string; network: CampusRoadNetworkData }> = [];
+  private deletedSegmentIds: Set<string>;
+  private changeListeners: Set<() => void> = new Set();
 
   constructor() {
+    this.deletedSegmentIds = this.loadDeletedSegmentIds();
     this.network = this.loadPersistedNetwork();
     this.auditLog = this.loadAuditLog();
     this.snapshots = this.loadSnapshots();
+  }
+
+  public subscribe(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => {
+      this.changeListeners.delete(listener);
+    };
+  }
+
+  private notifyChange(): void {
+    for (const listener of this.changeListeners) {
+      try {
+        listener();
+      } catch {
+        // Ignore subscriber UI cleanup errors
+      }
+    }
+  }
+
+  private loadDeletedSegmentIds(): Set<string> {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_DELETED_SEGMENTS);
+      if (saved) {
+        const arr = JSON.parse(saved);
+        if (Array.isArray(arr)) {
+          return new Set(arr.filter((id) => typeof id === 'string'));
+        }
+      }
+    } catch {
+      // Ignore storage read error
+    }
+    return new Set();
+  }
+
+  private saveDeletedSegmentIds(): void {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY_DELETED_SEGMENTS,
+        JSON.stringify(Array.from(this.deletedSegmentIds))
+      );
+    } catch {
+      // Ignore storage write error
+    }
   }
 
   private loadPersistedNetwork(): CampusRoadNetworkData {
@@ -107,7 +164,9 @@ export class RoadNetworkService {
           hasVerifiedConcourse &&
           hasClearedArchway
         ) {
-          return parsed;
+          return typeof mergeCustomCampusRoadsIntoNetwork === 'function'
+            ? mergeCustomCampusRoadsIntoNetwork(parsed, this.deletedSegmentIds)
+            : parsed;
         } else {
           console.info(
             `[RoadNetworkService] Discarding outdated cached road network (${parsed?.version || 'legacy'}) in favor of base network ${CAMPUS_ROAD_NETWORK.version}`
@@ -118,7 +177,10 @@ export class RoadNetworkService {
     } catch {
       // Fallback to base audited OSM dataset
     }
-    return JSON.parse(JSON.stringify(CAMPUS_ROAD_NETWORK));
+    const base = JSON.parse(JSON.stringify(CAMPUS_ROAD_NETWORK));
+    return typeof mergeCustomCampusRoadsIntoNetwork === 'function'
+      ? mergeCustomCampusRoadsIntoNetwork(base, this.deletedSegmentIds)
+      : base;
   }
 
   private saveNetwork(): void {
@@ -380,8 +442,9 @@ export class RoadNetworkService {
       description: 'Ceremonial primary campus entrance gate connected to campus gateway approach lanes.'
     };
 
-    // 3. Convert all segments into directional graph edges
+    // 3. Convert all active, verified segments into directional graph edges
     for (const seg of this.network.segments) {
+      if (!seg.isVerified || seg.allowedModes.length === 0) continue;
       // Forward edge
       edges.push({
         id: `${seg.id}_fwd`,
@@ -576,6 +639,90 @@ export class RoadNetworkService {
 
     this.saveNetwork();
     this.saveAuditLog();
+    this.notifyChange();
+    return true;
+  }
+
+  public toggleSegmentDisabled(
+    id: string,
+    disable: boolean,
+    adminEmail = 'admin@lpu.co.in'
+  ): boolean {
+    if (!authService.isAdmin()) {
+      throw new Error('Unauthorized: Admin privilege required to modify road network.');
+    }
+
+    const idx = this.network.segments.findIndex((s) => s.id === id);
+    if (idx === -1) return false;
+
+    const existing = this.network.segments[idx];
+    if (disable) {
+      const backup =
+        existing.allowedModes.length > 0
+          ? [...existing.allowedModes]
+          : existing.previousAllowedModes || (['walking', 'bike', 'car'] as NavigationMode[]);
+      this.network.segments[idx] = {
+        ...existing,
+        previousAllowedModes: backup,
+        allowedModes: [],
+      };
+    } else {
+      const restored =
+        existing.previousAllowedModes && existing.previousAllowedModes.length > 0
+          ? [...existing.previousAllowedModes]
+          : (['walking', 'bike', 'car'] as NavigationMode[]);
+      const { previousAllowedModes: _prev, ...rest } = existing;
+      this.network.segments[idx] = {
+        ...rest,
+        allowedModes: restored,
+      };
+    }
+
+    this.auditLog.push({
+      id: `log-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      adminEmail,
+      action: 'toggle_segment',
+      segmentId: id,
+      details: `${disable ? 'Disabled' : 'Enabled'} segment ${existing.name} (${id}).`,
+    });
+
+    this.saveNetwork();
+    this.saveAuditLog();
+    this.notifyChange();
+    return true;
+  }
+
+  public deleteSegment(id: string, adminEmail = 'admin@lpu.co.in'): boolean {
+    if (!authService.isAdmin()) {
+      throw new Error('Unauthorized: Admin privilege required to modify road network.');
+    }
+
+    const idx = this.network.segments.findIndex((s) => s.id === id);
+    if (idx === -1) return false;
+
+    const removed = this.network.segments[idx];
+    this.network.segments.splice(idx, 1);
+    this.deletedSegmentIds.add(id);
+
+    this.network.summary = {
+      ...this.network.summary,
+      totalSegments: this.network.segments.length,
+    };
+
+    this.auditLog.push({
+      id: `log-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      adminEmail,
+      action: 'delete_segment',
+      segmentId: id,
+      details: `Deleted segment ${removed.name} (${id}).`,
+    });
+
+    this.saveDeletedSegmentIds();
+    this.saveNetwork();
+    this.saveAuditLog();
+    this.notifyChange();
     return true;
   }
 
@@ -735,13 +882,21 @@ export class RoadNetworkService {
 
     this.saveNetwork();
     this.saveAuditLog();
+    this.notifyChange();
     return true;
   }
 
   public purgeLocalStorageCache(): void {
     try {
       localStorage.removeItem(STORAGE_KEY_CUSTOM_NETWORK);
-      this.network = JSON.parse(JSON.stringify(CAMPUS_ROAD_NETWORK));
+      localStorage.removeItem(STORAGE_KEY_DELETED_SEGMENTS);
+      this.deletedSegmentIds.clear();
+      const base = JSON.parse(JSON.stringify(CAMPUS_ROAD_NETWORK));
+      this.network =
+        typeof mergeCustomCampusRoadsIntoNetwork === 'function'
+          ? mergeCustomCampusRoadsIntoNetwork(base, this.deletedSegmentIds)
+          : base;
+      this.notifyChange();
     } catch {
       // ignore
     }
@@ -752,17 +907,24 @@ export class RoadNetworkService {
       throw new Error('Unauthorized: Admin privilege required.');
     }
 
-    this.network = JSON.parse(JSON.stringify(CAMPUS_ROAD_NETWORK));
+    localStorage.removeItem(STORAGE_KEY_DELETED_SEGMENTS);
+    this.deletedSegmentIds.clear();
+    const base = JSON.parse(JSON.stringify(CAMPUS_ROAD_NETWORK));
+    this.network =
+      typeof mergeCustomCampusRoadsIntoNetwork === 'function'
+        ? mergeCustomCampusRoadsIntoNetwork(base, this.deletedSegmentIds)
+        : base;
     this.auditLog.push({
       id: `log-${Date.now()}`,
       timestamp: new Date().toISOString(),
       adminEmail,
       action: 'reset_base',
-      details: 'Reset all road network data to initial audited OpenStreetMap dataset.'
+      details: 'Reset all road network data to initial audited OpenStreetMap + permanent custom road dataset.'
     });
 
     this.saveNetwork();
     this.saveAuditLog();
+    this.notifyChange();
   }
 
   private haversine(c1: Coordinates, c2: Coordinates): number {

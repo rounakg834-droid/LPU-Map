@@ -16,6 +16,9 @@ import {
   MapPin,
   Play,
   Activity,
+  PowerOff,
+  RotateCcw,
+  Trash2,
 } from 'lucide-react';
 import {
   roadNetworkService,
@@ -136,6 +139,36 @@ export const CampusRoadManagerTab: React.FC<CampusRoadManagerTabProps> = ({ onSh
       refreshData();
     } catch (e: any) {
       onShowToast(`Update failed: ${e.message}`);
+    }
+  };
+
+  // Handle Toggle Disable / Enable Segment
+  const handleToggleDisable = (segment: CampusRoadSegment) => {
+    const isCurrentlyDisabled = segment.allowedModes.length === 0;
+    try {
+      roadNetworkService.toggleSegmentDisabled(segment.id, !isCurrentlyDisabled);
+      onShowToast(
+        isCurrentlyDisabled
+          ? `Segment "${segment.name}" re-enabled for routing and display.`
+          : `Segment "${segment.name}" disabled.`
+      );
+      refreshData();
+    } catch (e: any) {
+      onShowToast(`Toggle failed: ${e.message}`);
+    }
+  };
+
+  // Handle Delete Segment
+  const handleDeleteSegment = (segment: CampusRoadSegment) => {
+    try {
+      roadNetworkService.deleteSegment(segment.id);
+      onShowToast(`Segment "${segment.name}" deleted from the campus network.`);
+      if (editingSegment?.id === segment.id) {
+        setEditingSegment(null);
+      }
+      refreshData();
+    } catch (e: any) {
+      onShowToast(`Delete failed: ${e.message}`);
     }
   };
 
@@ -724,13 +757,19 @@ export const CampusRoadManagerTab: React.FC<CampusRoadManagerTabProps> = ({ onSh
                   <td className="p-3 font-mono font-semibold">{s.distanceMeters} m</td>
 
                   <td className="p-3">
-                    <div className="flex flex-wrap gap-1">
-                      {s.allowedModes.map((m) => (
-                        <span key={m} className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-slate-800 text-slate-300 capitalize">
-                          {m}
-                        </span>
-                      ))}
-                    </div>
+                    {s.allowedModes.length === 0 ? (
+                      <span className="text-[10px] font-semibold text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700">
+                        Disabled
+                      </span>
+                    ) : (
+                      <div className="flex flex-wrap gap-1">
+                        {s.allowedModes.map((m) => (
+                          <span key={m} className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-slate-800 text-slate-300 capitalize">
+                            {m}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </td>
 
                   <td className="p-3">
@@ -759,14 +798,40 @@ export const CampusRoadManagerTab: React.FC<CampusRoadManagerTabProps> = ({ onSh
                   </td>
 
                   <td className="p-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => setEditingSegment({ ...s })}
-                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition"
-                    >
-                      <Edit2 className="w-3 h-3" />
-                      <span>Edit</span>
-                    </button>
+                    <div className="inline-flex items-center gap-1.5 justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setEditingSegment({ ...s })}
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleDisable(s)}
+                        title={s.allowedModes.length === 0 ? 'Enable Segment' : 'Disable Segment'}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition border ${
+                          s.allowedModes.length === 0
+                            ? 'bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-300 border-emerald-800/70'
+                            : 'bg-amber-950/50 hover:bg-amber-900/60 text-amber-300 border-amber-800/60'
+                        }`}
+                      >
+                        {s.allowedModes.length === 0 ? (
+                          <RotateCcw className="w-3 h-3" />
+                        ) : (
+                          <PowerOff className="w-3 h-3" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSegment(s)}
+                        title="Delete Segment"
+                        className="px-2 py-1 rounded-lg bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 border border-rose-800/60 text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

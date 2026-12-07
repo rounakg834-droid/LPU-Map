@@ -29,6 +29,7 @@ import { RoadClosure } from '../../types/roadClosure';
 import { LiveLocationShare } from '../../types/locationSharing';
 import { authService } from '../../services/authService';
 import { osmBuildingsService } from '../../services/osmBuildingsService';
+import { roadNetworkService } from '../../services/roadNetworkService';
 import {
   addCampusBoundaryShadeLayers,
   addCampusBoundaryOutlineLayers,
@@ -704,7 +705,15 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       map.getCanvas().style.cursor = '';
     });
 
+    const unsubRoadNetwork = roadNetworkService.subscribe(() => {
+      const src = map.getSource('campus-osm-highways') as maplibregl.GeoJSONSource | undefined;
+      if (src) {
+        src.setData(osmBuildingsService.getDisplayHighwaysGeoJson() as any);
+      }
+    });
+
     return () => {
+      unsubRoadNetwork();
       geofenceLabelsRef.current.forEach((m) => m.remove());
       geofenceLabelsRef.current = [];
       map.remove();

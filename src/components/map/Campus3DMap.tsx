@@ -30,6 +30,7 @@ import {
 } from '../../data/customCampusBuildings';
 import { campusRouteGraph } from '../../data/campusRouteGraph';
 import { osmBuildingsService } from '../../services/osmBuildingsService';
+import { roadNetworkService } from '../../services/roadNetworkService';
 import { getWebGLStatus } from '../../utils/webglSupport';
 import { CampusLocation, LocationCategory } from '../../types/location';
 import { GeoPosition, RoutePlan, TurnInstruction } from '../../types/navigation';
@@ -882,8 +883,16 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     map.on('mouseleave', 'campus-3d-buildings', handleHoverLeave);
     map.on('mouseleave', 'campus-3d-building-roofs', handleHoverLeave);
 
+    const unsubRoadNetwork3d = roadNetworkService.subscribe(() => {
+      const src = map.getSource('campus-osm-highways-3d') as maplibregl.GeoJSONSource | undefined;
+      if (src) {
+        src.setData(osmBuildingsService.getDisplayHighwaysGeoJson() as any);
+      }
+    });
+
     return () => {
       isDisposed = true;
+      unsubRoadNetwork3d();
       if (fallbackTimeoutId !== null) {
         clearTimeout(fallbackTimeoutId);
       }

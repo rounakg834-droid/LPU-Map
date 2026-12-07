@@ -54,6 +54,7 @@ export interface CampusRoadSegment {
   geometry: Coordinates[];
   isOneWay: boolean;
   allowedModes: NavigationMode[];
+  previousAllowedModes?: NavigationMode[];
   wheelchairStatus: WheelchairRating;
   speedLimitKmh: number;
   source: 'osm' | 'survey' | 'user_reported';
