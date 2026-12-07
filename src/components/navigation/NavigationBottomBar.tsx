@@ -106,20 +106,20 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
       : 'text-emerald-800 bg-emerald-50 border-emerald-200';
 
   return (
-    <div className="fixed bottom-2.5 sm:bottom-4 inset-x-3 sm:inset-x-auto sm:left-6 sm:w-[400px] z-40 pointer-events-none flex flex-col gap-2.5 pb-safe-bottom select-none">
-      {/* Floating Re-centre & Orientation Controls (Android >=44px tap targets) */}
-      <div className="flex items-center justify-between gap-2">
+    <div className="fixed bottom-1.5 sm:bottom-4 inset-x-2 sm:inset-x-auto sm:left-6 sm:w-[400px] z-40 pointer-events-none flex flex-col gap-1.5 sm:gap-2.5 pb-[max(0.25rem,env(safe-area-inset-bottom,0px))] sm:pb-safe-bottom select-none">
+      {/* Floating Re-centre & Orientation Controls (compact on mobile, preserved on desktop) */}
+      <div className="flex items-center justify-between gap-1.5 sm:gap-2">
         <button
           type="button"
           onClick={onRecenter}
           aria-label="Re-centre map on GPS position"
-          className={`pointer-events-auto min-h-[44px] shadow-xl px-4 py-2 rounded-full font-bold text-xs flex items-center gap-2 active:scale-95 transition-all ${
+          className={`pointer-events-auto min-h-[44px] shadow-lg px-3 py-1 sm:px-4 sm:py-1.5 rounded-full font-bold text-[11px] sm:text-xs flex items-center gap-1.5 sm:gap-2 active:scale-95 transition-all ${
             !isFollowing
               ? 'bg-blue-600 hover:bg-blue-700 text-white border border-blue-500'
               : 'bg-white/95 hover:bg-slate-50 text-blue-700 border border-blue-200/80'
           }`}
         >
-          <Navigation2 className={`w-4 h-4 ${!isFollowing ? 'fill-white' : 'fill-blue-600'}`} />
+          <Navigation2 className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${!isFollowing ? 'fill-white' : 'fill-blue-600'}`} />
           <span>Re-centre</span>
         </button>
 
@@ -128,10 +128,10 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
           <button
             type="button"
             onClick={onToggleNorthUp}
-            className="pointer-events-auto min-h-[44px] shadow-lg bg-white/95 backdrop-blur-md text-slate-700 hover:text-slate-900 border border-slate-200 px-3.5 py-2 rounded-full font-bold text-xs flex items-center gap-1.5 active:scale-95 transition-all"
+            className="pointer-events-auto min-h-[44px] shadow-lg bg-white/95 backdrop-blur-md text-slate-700 hover:text-slate-900 border border-slate-200 px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-full font-bold text-[11px] sm:text-xs flex items-center gap-1 sm:gap-1.5 active:scale-95 transition-all"
             title={isNorthUp ? 'Switch to Heading-Up View' : 'Lock to North-Up View'}
           >
-            <Compass className={`w-4 h-4 ${isNorthUp ? 'text-red-500' : 'text-slate-600'}`} />
+            <Compass className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isNorthUp ? 'text-red-500' : 'text-slate-600'}`} />
             <span>{isNorthUp ? 'North-Up' : 'Heading-Up'}</span>
           </button>
         )}
@@ -139,11 +139,11 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
 
       {/* Google Maps Compact Bottom Navigation Bar */}
       <div className="pointer-events-auto animate-in slide-in-from-bottom-4 duration-300">
-        <div className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-[0_10px_40px_rgba(0,0,0,0.18)] border border-slate-200/90 px-3.5 sm:px-4 py-2.5 sm:py-3 space-y-2">
+        <div className="bg-white/95 backdrop-blur-2xl rounded-xl sm:rounded-2xl shadow-[0_10px_40px_rgba(0,0,0,0.18)] border border-slate-200/90 px-2.5 sm:px-4 py-1.5 sm:py-3 space-y-1 sm:space-y-2">
           {/* Navigation Status & GPS/Recalculation Alert Strip */}
-          <div className="flex items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2 text-[10px] sm:text-[11px]">
             <span
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-bold border ${statusTextClass}`}
+              className={`inline-flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 py-0.5 rounded-full font-bold border ${statusTextClass}`}
               data-testid="navigation-status-pill"
             >
               <span className={`w-1.5 h-1.5 rounded-full ${statusDotClass}`}></span>
@@ -156,19 +156,19 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
           </div>
 
           {alertMessage && (
-            <div className="px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 flex-shrink-0" />
+            <div className="px-2 py-1 rounded-lg sm:rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[10px] sm:text-[11px] font-medium flex items-center justify-between gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+                <AlertTriangle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-600 flex-shrink-0" />
                 <span className="truncate">{alertMessage}</span>
               </div>
-              <div className="flex items-center gap-1.5 flex-shrink-0">
+              <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0">
                 {onRetryRoute && (
                   <button
                     type="button"
                     onClick={onRetryRoute}
-                    className="px-2 py-1 rounded-lg bg-blue-600 text-white font-bold text-[10px] flex items-center gap-1 flex-shrink-0 active:scale-95"
+                    className="px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md sm:rounded-lg bg-blue-600 text-white font-bold text-[10px] flex items-center gap-1 flex-shrink-0 active:scale-95"
                   >
-                    <RefreshCw className="w-3 h-3" />
+                    <RefreshCw className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
                     <span>Retry Route</span>
                   </button>
                 )}
@@ -176,9 +176,9 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
                   <button
                     type="button"
                     onClick={onRetryGps}
-                    className="px-2 py-1 rounded-lg bg-amber-600 text-white font-bold text-[10px] flex items-center gap-1 flex-shrink-0 active:scale-95"
+                    className="px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md sm:rounded-lg bg-amber-600 text-white font-bold text-[10px] flex items-center gap-1 flex-shrink-0 active:scale-95"
                   >
-                    <RefreshCw className="w-3 h-3" />
+                    <RefreshCw className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
                     <span>Retry GPS</span>
                   </button>
                 )}
@@ -186,21 +186,27 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2.5">
             {/* Left: ETA, Remaining Distance, Arrival Time & Mode */}
             <div className="flex-1 min-w-0">
-              <div className="flex items-baseline gap-2">
-                <span className="text-2xl sm:text-3xl font-black text-[#137333] tracking-tight leading-none tabular-nums">
-                  {Math.max(1, remainingMinutes)}
-                  <span className="text-sm font-bold ml-1 text-emerald-700">min</span>
+              <div className="flex items-baseline gap-1.5 sm:gap-2">
+                <span
+                  className="text-lg sm:text-3xl font-black text-[#137333] tracking-tight leading-none tabular-nums"
+                  data-testid="nav-remaining-minutes"
+                >
+                  {remainingDistanceMeters <= 0 ? 0 : Math.max(1, remainingMinutes)}
+                  <span className="text-xs sm:text-sm font-bold ml-0.5 sm:ml-1 text-emerald-700">min</span>
                 </span>
-                <span className="text-xs sm:text-sm font-bold text-slate-800 tabular-nums">
+                <span
+                  className="text-xs sm:text-sm font-bold text-slate-800 tabular-nums"
+                  data-testid="nav-remaining-distance"
+                >
                   {formattedDistance}
                 </span>
               </div>
 
               {/* Arrival Time and Mode subtitle */}
-              <div className="flex items-center gap-1.5 mt-0.5 text-xs text-slate-500 font-medium">
+              <div className="flex items-center gap-1 sm:gap-1.5 mt-0.5 text-[10px] sm:text-xs text-slate-500 font-medium">
                 <span className="font-semibold text-slate-700 tabular-nums truncate">
                   Arrive {getETAString()}
                 </span>
@@ -212,14 +218,14 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
               </div>
             </div>
 
-            {/* Right: Android-Sized Controls (>=44px touch targets) & Red Exit Button */}
-            <div className="flex items-center gap-1.5 flex-shrink-0">
+            {/* Right: Android-Sized Controls (>=44px touch targets) & Compact Desktop */}
+            <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0">
               {/* Spoken voice guidance mute toggle */}
               {onToggleMute && (
                 <button
                   type="button"
                   onClick={onToggleMute}
-                  className={`w-11 h-11 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition active:scale-95 ${
+                  className={`w-11 h-11 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl border flex items-center justify-center transition active:scale-95 ${
                     isMuted
                       ? 'bg-amber-50 text-amber-700 border-amber-300'
                       : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
@@ -227,7 +233,7 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
                   title={isMuted ? 'Unmute voice navigation' : 'Mute voice navigation'}
                   aria-label={isMuted ? 'Unmute voice' : 'Mute voice'}
                 >
-                  {isMuted ? <VolumeX className="w-5 h-5 sm:w-4 sm:h-4" /> : <Volume2 className="w-5 h-5 sm:w-4 sm:h-4 text-emerald-600" />}
+                  {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-emerald-600" />}
                 </button>
               )}
 
@@ -236,7 +242,7 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
                 <button
                   type="button"
                   onClick={onTogglePause}
-                  className={`w-11 h-11 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition active:scale-95 ${
+                  className={`w-11 h-11 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl border flex items-center justify-center transition active:scale-95 ${
                     isPaused
                       ? 'bg-amber-100 text-amber-800 border-amber-400 shadow-sm'
                       : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
@@ -244,7 +250,7 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
                   title={isPaused ? 'Resume navigation' : 'Pause navigation'}
                   aria-label={isPaused ? 'Resume navigation' : 'Pause navigation'}
                 >
-                  {isPaused ? <Play className="w-5 h-5 sm:w-4 sm:h-4 fill-amber-700" /> : <Pause className="w-5 h-5 sm:w-4 sm:h-4" />}
+                  {isPaused ? <Play className="w-4 h-4 fill-amber-700" /> : <Pause className="w-4 h-4" />}
                 </button>
               )}
 
@@ -252,7 +258,7 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
               <button
                 type="button"
                 onClick={onToggleDirectionsList}
-                className={`w-11 h-11 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition active:scale-95 ${
+                className={`w-11 h-11 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl border flex items-center justify-center transition active:scale-95 ${
                   isListOpen
                     ? 'bg-blue-600 text-white border-blue-700 shadow-sm'
                     : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
@@ -260,7 +266,7 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
                 title="View full turn list"
                 aria-label="View turn list"
               >
-                <List className="w-5 h-5 sm:w-4 sm:h-4" />
+                <List className="w-4 h-4" />
               </button>
 
               {/* Google Maps Style Circular Red Close / Exit Button */}
@@ -271,7 +277,7 @@ export const NavigationBottomBar: React.FC<NavigationBottomBarProps> = ({
                 title="Stop navigation"
                 aria-label="Stop navigation"
               >
-                <X className="w-5 h-5 stroke-[2.5]" />
+                <X className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
               </button>
             </div>
           </div>

@@ -62,12 +62,12 @@ export const NavigationStepsModal: React.FC<NavigationStepsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm p-0 sm:p-4 animate-in fade-in">
-      <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200/80 flex flex-col max-h-[75dvh] overflow-hidden">
+      <div className="bg-white w-full max-w-md rounded-t-2xl sm:rounded-3xl shadow-2xl border border-slate-200/80 flex flex-col max-h-[68dvh] sm:max-h-[75dvh] overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <div className="px-4 py-2.5 sm:px-5 sm:py-3.5 border-b border-slate-100 flex items-center justify-between">
           <div>
-            <h3 className="text-base font-bold text-slate-900">Route Directions</h3>
-            <p className="text-xs text-slate-500">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900">Route Directions</h3>
+            <p className="text-[11px] sm:text-xs text-slate-500">
               To {destinationName} · {instructions.length} step{instructions.length === 1 ? '' : 's'}
             </p>
           </div>
@@ -76,12 +76,12 @@ export const NavigationStepsModal: React.FC<NavigationStepsModalProps> = ({
             className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition"
             aria-label="Close directions"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
         </div>
 
         {/* Steps List */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-2">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-1.5 sm:space-y-2">
           {instructions.map((step, idx) => {
             const isCompleted = idx < clampedActiveIndex;
             const isActive = idx === clampedActiveIndex;
@@ -98,7 +98,7 @@ export const NavigationStepsModal: React.FC<NavigationStepsModalProps> = ({
               <div
                 key={step.id || idx}
                 aria-current={isActive ? 'step' : undefined}
-                className={`p-3 rounded-2xl border flex items-start gap-3 transition-colors ${
+                className={`p-2 sm:p-3 rounded-xl sm:rounded-2xl border flex items-start gap-2.5 sm:gap-3 transition-colors ${
                   isActive
                     ? 'bg-emerald-50 border-emerald-500/60 shadow-sm'
                     : isNext

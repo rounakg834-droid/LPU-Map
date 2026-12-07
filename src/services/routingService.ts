@@ -20,6 +20,9 @@ import { ValhallaParsedRoute, ValhallaStep, valhallaService } from './valhallaSe
 function mapGoogleManeuver(gManeuver?: string): ManeuverType {
   if (!gManeuver) return 'straight';
   const m = gManeuver.toLowerCase();
+  if (m.includes('u-turn') || m.includes('uturn')) {
+    return m.includes('right') ? 'sharp_right' : 'sharp_left';
+  }
   if (m.includes('sharp-left') || m.includes('sharp_left')) return 'sharp_left';
   if (m.includes('sharp-right') || m.includes('sharp_right')) return 'sharp_right';
   if (m.includes('turn-left') || m.includes('turn_left')) return 'turn_left';
@@ -28,6 +31,26 @@ function mapGoogleManeuver(gManeuver?: string): ManeuverType {
   if (m.includes('slight-right') || m.includes('slight_right')) return 'slight_right';
   if (m.includes('straight')) return 'straight';
   if (m.includes('depart')) return 'depart';
+  return 'straight';
+}
+
+function mapTextInstructionManeuver(instructionText: string): ManeuverType {
+  const instruction = (instructionText || '').toLowerCase();
+  if (instruction.includes('arrive') || instruction.includes('destination')) return 'arrive';
+  if (instruction.includes('depart') || instruction.includes('start')) return 'depart';
+  if (instruction.includes('u-turn') || instruction.includes('make a u')) {
+    return instruction.includes('right') ? 'sharp_right' : 'sharp_left';
+  }
+  if (instruction.includes('sharp left')) return 'sharp_left';
+  if (instruction.includes('sharp right')) return 'sharp_right';
+  if (instruction.includes('slight left') || instruction.includes('bear left') || instruction.includes('keep left')) {
+    return 'slight_left';
+  }
+  if (instruction.includes('slight right') || instruction.includes('bear right') || instruction.includes('keep right')) {
+    return 'slight_right';
+  }
+  if (instruction.includes('left')) return 'turn_left';
+  if (instruction.includes('right')) return 'turn_right';
   return 'straight';
 }
 
@@ -58,14 +81,13 @@ function mapValhallaManeuver(step: ValhallaStep): ManeuverType {
       return 'sharp_left';
     case 15: return 'turn_left';
     case 16: return 'slight_left';
+    case 23:
+    case 24:
+      return 'slight_right';
+    case 25:
+      return 'slight_left';
     default:
-      if (instruction.includes('sharp left') || instruction.includes('u-turn left')) return 'sharp_left';
-      if (instruction.includes('sharp right') || instruction.includes('u-turn right')) return 'sharp_right';
-      if (instruction.includes('slight left') || instruction.includes('bear left') || instruction.includes('keep left')) return 'slight_left';
-      if (instruction.includes('slight right') || instruction.includes('bear right') || instruction.includes('keep right')) return 'slight_right';
-      if (instruction.includes('left')) return 'turn_left';
-      if (instruction.includes('right')) return 'turn_right';
-      return 'straight';
+      return mapTextInstructionManeuver(step.instruction);
   }
 }
 
@@ -192,9 +214,9 @@ export class RoutingService implements IRoutingService {
   }
 
   /**
-   * Exact straight-line geographic distance in meters using Haversine formula
+   * High-precision unrounded Haversine distance in meters (used for cumulative polyline math)
    */
-  public calculateStraightLineMeters(from: Coordinates, to: Coordinates): number {
+  public calculateExactDistanceMeters(from: Coordinates, to: Coordinates): number {
     const R = 6371e3;
     const phi1 = (from.lat * Math.PI) / 180;
     const phi2 = (to.lat * Math.PI) / 180;
@@ -206,19 +228,45 @@ export class RoutingService implements IRoutingService {
       Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
 
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return Math.round(R * c);
+    return R * c;
+  }
+
+  /**
+   * Compute total exact Haversine length of a polyline in meters
+   */
+  public calculatePolylineLengthMeters(polyline: Coordinates[]): number {
+    if (!polyline || polyline.length < 2) return 0;
+    let total = 0;
+    for (let i = 1; i < polyline.length; i++) {
+      total += this.calculateExactDistanceMeters(polyline[i - 1], polyline[i]);
+    }
+    return total;
+  }
+
+  /**
+   * Exact straight-line geographic distance in meters using Haversine formula
+   */
+  public calculateStraightLineMeters(from: Coordinates, to: Coordinates): number {
+    return Math.round(this.calculateExactDistanceMeters(from, to));
+  }
+
+  /**
+   * Unrounded forward bearing in degrees (0 to 360)
+   */
+  private getExactBearing(from: Coordinates, to: Coordinates): number {
+    const lat1 = (from.lat * Math.PI) / 180;
+    const lat2 = (to.lat * Math.PI) / 180;
+    const dLng = ((to.lng - from.lng) * Math.PI) / 180;
+    const y = Math.sin(dLng) * Math.cos(lat2);
+    const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+    return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
   }
 
   /**
    * Forward bearing in degrees (0 to 360) between two geographic coordinates
    */
   public getBearing(from: Coordinates, to: Coordinates): number {
-    const lat1 = (from.lat * Math.PI) / 180;
-    const lat2 = (to.lat * Math.PI) / 180;
-    const dLng = ((to.lng - from.lng) * Math.PI) / 180;
-    const y = Math.sin(dLng) * Math.cos(lat2);
-    const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
-    return (Math.round((Math.atan2(y, x) * 180) / Math.PI) + 360) % 360;
+    return (Math.round(this.getExactBearing(from, to)) + 360) % 360;
   }
 
   /**
@@ -228,16 +276,18 @@ export class RoutingService implements IRoutingService {
     point: Coordinates,
     segA: Coordinates,
     segB: Coordinates
-  ): { point: Coordinates; distanceMeters: number; fraction: number } {
+  ): { point: Coordinates; distanceMeters: number; exactDistanceMeters: number; fraction: number } {
     const cosLat = Math.cos((((segA.lat + segB.lat) / 2) * Math.PI) / 180);
     const dx = (segB.lng - segA.lng) * cosLat;
     const dy = segB.lat - segA.lat;
     const segLenSq = dx * dx + dy * dy;
 
     if (segLenSq < 1e-12) {
+      const exactDist = this.calculateExactDistanceMeters(point, segA);
       return {
         point: segA,
-        distanceMeters: this.calculateStraightLineMeters(point, segA),
+        distanceMeters: Math.round(exactDist),
+        exactDistanceMeters: exactDist,
         fraction: 0,
       };
     }
@@ -251,21 +301,24 @@ export class RoutingService implements IRoutingService {
       lng: Number((segA.lng + t * (segB.lng - segA.lng)).toFixed(7)),
     };
 
+    const exactDist = this.calculateExactDistanceMeters(point, closestPoint);
     return {
       point: closestPoint,
-      distanceMeters: this.calculateStraightLineMeters(point, closestPoint),
+      distanceMeters: Math.round(exactDist),
+      exactDistanceMeters: exactDist,
       fraction: t,
     };
   }
 
   /**
    * Snaps GPS position onto active route polyline within maxSnapMeters.
-   * Computes the forward segment bearing and perpendicular deviation.
+   * Supports an optional segment-progress hint window to prevent loops/crossings from snapping backward.
    */
   public snapPointToPolyline(
     point: Coordinates,
     polyline: Coordinates[],
-    maxSnapMeters = 35
+    maxSnapMeters = 35,
+    segmentWindow?: { minIndex: number; maxIndex: number }
   ): {
     snappedPoint: Coordinates;
     segmentIndex: number;
@@ -296,17 +349,20 @@ export class RoutingService implements IRoutingService {
       };
     }
 
+    const startIdx = segmentWindow ? Math.max(0, segmentWindow.minIndex) : 0;
+    const endIdx = segmentWindow ? Math.min(polyline.length - 2, segmentWindow.maxIndex) : polyline.length - 2;
+
     let minDistance = Infinity;
-    let bestSnapped = polyline[0];
-    let bestSegment = 0;
+    let bestSnapped = polyline[startIdx];
+    let bestSegment = startIdx;
     let bestFraction = 0;
 
-    for (let i = 0; i < polyline.length - 1; i++) {
+    for (let i = startIdx; i <= endIdx; i++) {
       const segA = polyline[i];
       const segB = polyline[i + 1];
-      const { point: proj, distanceMeters, fraction } = this.getClosestPointOnSegment(point, segA, segB);
-      if (distanceMeters < minDistance) {
-        minDistance = distanceMeters;
+      const { point: proj, exactDistanceMeters, fraction } = this.getClosestPointOnSegment(point, segA, segB);
+      if (exactDistanceMeters < minDistance) {
+        minDistance = exactDistanceMeters;
         bestSnapped = proj;
         bestSegment = i;
         bestFraction = fraction;
@@ -328,11 +384,16 @@ export class RoutingService implements IRoutingService {
 
   /**
    * Accurate remaining distance along polyline geometry from current user position,
-   * split into traveled and remaining route coordinates for Google Maps styling.
+   * split into traveled and remaining route coordinates with monotonic GPS jitter protection.
    */
   public calculateRemainingDistanceAlongRoute(
     currentCoords: Coordinates | null,
-    plan: RoutePlan
+    plan: RoutePlan,
+    progressContext?: {
+      minProgressMeters?: number;
+      lastSegmentIndex?: number;
+      gpsAccuracyMeters?: number;
+    }
   ): {
     remainingMeters: number;
     snappedCoords: Coordinates | null;
@@ -343,6 +404,8 @@ export class RoutingService implements IRoutingService {
     distanceToNextManeuver: number;
     stepRemainingDistances: number[];
     roadBearing: number;
+    progressMeters: number;
+    snappedSegmentIndex: number;
   } {
     const instructions = plan?.instructions || [];
 
@@ -357,54 +420,66 @@ export class RoutingService implements IRoutingService {
         distanceToNextManeuver: 0,
         stepRemainingDistances: instructions.map((s) => Math.max(0, Math.round(s.distanceMeters || 0))),
         roadBearing: 0,
+        progressMeters: 0,
+        snappedSegmentIndex: 0,
       };
     }
 
     const polyline = plan.pathCoordinates;
 
-    // Build cumulative Haversine distances along the actual route geometry
+    // Build exact unrounded cumulative Haversine distances along the route geometry
     const cumDist: number[] = new Array(polyline.length).fill(0);
     for (let i = 1; i < polyline.length; i++) {
-      cumDist[i] = cumDist[i - 1] + this.calculateStraightLineMeters(polyline[i - 1], polyline[i]);
+      cumDist[i] = cumDist[i - 1] + this.calculateExactDistanceMeters(polyline[i - 1], polyline[i]);
     }
     const totalPolylineMeters = cumDist[polyline.length - 1];
 
     // Map each instruction start position monotonically along cumulative route distance
     const stepStartDist: number[] = [];
     let lastDist = 0;
+    let lastShapeSeg = 0;
     for (let j = 0; j < instructions.length; j++) {
       const inst = instructions[j];
       let d = lastDist;
       if (j === 0) {
         d = 0;
+        lastShapeSeg = 0;
       } else if (
         typeof inst.startShapeIndex === 'number' &&
-        inst.startShapeIndex >= 0 &&
+        inst.startShapeIndex >= lastShapeSeg &&
         inst.startShapeIndex < cumDist.length
       ) {
         d = cumDist[inst.startShapeIndex];
+        lastShapeSeg = Math.min(polyline.length - 2, inst.startShapeIndex);
       } else if (j === instructions.length - 1 && inst.maneuver === 'arrive') {
         d = totalPolylineMeters;
+        lastShapeSeg = Math.max(0, polyline.length - 2);
       } else if (inst.coordinates) {
-        const proj = this.snapPointToPolyline(inst.coordinates, polyline, 10000);
-        d = cumDist[proj.segmentIndex] + this.calculateStraightLineMeters(polyline[proj.segmentIndex], proj.snappedPoint);
+        const proj = this.snapPointToPolyline(inst.coordinates, polyline, 10000, {
+          minIndex: lastShapeSeg,
+          maxIndex: polyline.length - 2,
+        });
+        d = cumDist[proj.segmentIndex] + this.calculateExactDistanceMeters(polyline[proj.segmentIndex], proj.snappedPoint);
+        lastShapeSeg = proj.segmentIndex;
       }
       d = Math.max(lastDist, Math.min(totalPolylineMeters, d));
       stepStartDist.push(d);
       lastDist = d;
     }
 
+    const getStepSpanMeters = (idx: number): number => {
+      if (idx >= instructions.length - 1) {
+        return Math.max(0, totalPolylineMeters - (stepStartDist[idx] ?? totalPolylineMeters));
+      }
+      return Math.max(0, (stepStartDist[idx + 1] ?? totalPolylineMeters) - (stepStartDist[idx] ?? 0));
+    };
+
     if (!currentCoords) {
       const initialBearing = this.getBearing(polyline[0], polyline[1]);
-      const firstDist =
-        instructions.length > 1
-          ? Math.max(0, Math.round(stepStartDist[1] || instructions[0]?.distanceMeters || 0))
-          : Math.max(0, Math.round(instructions[0]?.distanceMeters || totalPolylineMeters));
-      const stepRemaining = instructions.map((s, idx) =>
-        idx === 0 ? firstDist : Math.max(0, Math.round(s.distanceMeters || 0))
-      );
+      const firstDist = Math.round(getStepSpanMeters(0));
+      const stepRemaining = instructions.map((_s, idx) => Math.round(getStepSpanMeters(idx)));
       return {
-        remainingMeters: plan.distanceMeters,
+        remainingMeters: Math.max(0, Math.round(totalPolylineMeters || plan.distanceMeters)),
         snappedCoords: polyline[0],
         isOffRoute: false,
         traveledCoords: [],
@@ -413,62 +488,99 @@ export class RoutingService implements IRoutingService {
         distanceToNextManeuver: firstDist,
         stepRemainingDistances: stepRemaining,
         roadBearing: initialBearing,
+        progressMeters: 0,
+        snappedSegmentIndex: 0,
       };
     }
 
-    const snap = this.snapPointToPolyline(currentCoords, polyline, 35);
-    const segIdx = snap.segmentIndex;
-    const snapped = snap.snappedPoint;
-    const userProgressMeters =
-      cumDist[segIdx] + this.calculateStraightLineMeters(polyline[segIdx], snapped);
+    const globalSnap = this.snapPointToPolyline(currentCoords, polyline, 35);
+    let activeSnap = globalSnap;
 
-    // Remaining distance along polyline from snapped point to destination
-    let remaining = this.calculateStraightLineMeters(snapped, polyline[segIdx + 1]);
-    for (let i = segIdx + 1; i < polyline.length - 1; i++) {
-      remaining += this.calculateStraightLineMeters(polyline[i], polyline[i + 1]);
+    // Prefer a local forward/nearby snap window on intersecting/looping routes if deviation is comparable
+    if (
+      typeof progressContext?.lastSegmentIndex === 'number' &&
+      !globalSnap.isOffRoute &&
+      Math.abs(globalSnap.segmentIndex - progressContext.lastSegmentIndex) > 4
+    ) {
+      const localSnap = this.snapPointToPolyline(currentCoords, polyline, 35, {
+        minIndex: Math.max(0, progressContext.lastSegmentIndex - 3),
+        maxIndex: Math.min(polyline.length - 2, progressContext.lastSegmentIndex + 18),
+      });
+      if (!localSnap.isOffRoute && localSnap.distanceToRoute <= globalSnap.distanceToRoute + 6) {
+        activeSnap = localSnap;
+      }
     }
 
-    // Traveled vs Remaining Coordinates
+    const segIdx = activeSnap.segmentIndex;
+    const snapped = activeSnap.snappedPoint;
+    const rawProgressMeters =
+      cumDist[segIdx] + this.calculateExactDistanceMeters(polyline[segIdx], snapped);
+
+    // Protect progress against backward GPS jitter and wild weak-GPS forward spikes
+    let effectiveProgress = rawProgressMeters;
+    const prevMin = progressContext?.minProgressMeters;
+    const accuracy = Math.max(5, Math.min(50, progressContext?.gpsAccuracyMeters ?? 15));
+    if (typeof prevMin === 'number' && Number.isFinite(prevMin) && !activeSnap.isOffRoute) {
+      const backtrackTolerance = Math.max(14, Math.min(30, accuracy));
+      if (rawProgressMeters < prevMin && prevMin - rawProgressMeters <= backtrackTolerance) {
+        effectiveProgress = prevMin;
+      } else if (accuracy > 40 && rawProgressMeters - prevMin > 60) {
+        effectiveProgress = prevMin;
+      }
+    }
+    effectiveProgress = Math.max(0, Math.min(totalPolylineMeters, effectiveProgress));
+
+    const remainingExact = Math.max(0, totalPolylineMeters - effectiveProgress);
+
+    // Traveled vs Remaining Coordinates from snapped progress
     const traveled: Coordinates[] = [...polyline.slice(0, segIdx + 1), snapped];
     const remainingLine: Coordinates[] = [snapped, ...polyline.slice(segIdx + 1)];
 
-    // Monotonically select the active step using cumulative route progress (8m anticipation threshold)
+    // Advance past a maneuver ONLY once the user actually reaches/completes it
     let activeStepIdx = 0;
     for (let j = 0; j < instructions.length - 1; j++) {
       const nextTurnStart = stepStartDist[j + 1];
-      if (userProgressMeters >= nextTurnStart - 8) {
+      const legLength = nextTurnStart - stepStartDist[j];
+      const turnReachTolerance = legLength <= 10 ? 0.5 : -2;
+      if (effectiveProgress >= nextTurnStart - turnReachTolerance) {
         activeStepIdx = j + 1;
       } else {
         break;
       }
     }
 
-    // Ensure final arrival step activates when within 15m of destination endpoint
-    if (instructions.length > 1 && remaining <= 15 && instructions[instructions.length - 1].maneuver === 'arrive') {
+    // Activate final arrival step when within 12m of the destination endpoint
+    if (
+      instructions.length > 1 &&
+      remainingExact <= 12 &&
+      instructions[instructions.length - 1].maneuver === 'arrive'
+    ) {
       activeStepIdx = instructions.length - 1;
     }
 
     const distanceToNext =
       activeStepIdx < instructions.length - 1
-        ? Math.max(0, Math.round(stepStartDist[activeStepIdx + 1] - userProgressMeters))
-        : Math.max(0, Math.round(remaining));
+        ? Math.max(0, Math.round(stepStartDist[activeStepIdx + 1] - effectiveProgress))
+        : Math.max(0, Math.round(remainingExact));
 
-    const stepRemainingDistances = instructions.map((inst, idx) => {
+    const stepRemainingDistances = instructions.map((_inst, idx) => {
       if (idx < activeStepIdx) return 0;
       if (idx === activeStepIdx) return distanceToNext;
-      return Math.max(0, Math.round(inst.distanceMeters || 0));
+      return Math.round(getStepSpanMeters(idx));
     });
 
     return {
-      remainingMeters: Math.max(0, Math.round(remaining)),
+      remainingMeters: Math.max(0, Math.round(remainingExact)),
       snappedCoords: snapped,
-      isOffRoute: snap.isOffRoute,
+      isOffRoute: activeSnap.isOffRoute,
       traveledCoords: traveled,
       remainingCoords: remainingLine,
       nextStepIndex: activeStepIdx,
-      distanceToNextManeuver: Math.round(distanceToNext),
+      distanceToNextManeuver: distanceToNext,
       stepRemainingDistances,
-      roadBearing: snap.bearing,
+      roadBearing: activeSnap.bearing,
+      progressMeters: effectiveProgress,
+      snappedSegmentIndex: segIdx,
     };
   }
 
@@ -921,42 +1033,87 @@ export class RoutingService implements IRoutingService {
       return steps;
     }
 
-    const instructions: TurnInstruction[] = [];
+    // Build cumulative polyline distances & tangents using actual geometry vertices
+    const polyline = fallbackCoords && fallbackCoords.length >= 2 ? fallbackCoords : pathNodes.map((n) => n.coords);
+    const cumPolyDist: number[] = new Array(polyline.length).fill(0);
+    for (let k = 1; k < polyline.length; k++) {
+      cumPolyDist[k] = cumPolyDist[k - 1] + this.calculateExactDistanceMeters(polyline[k - 1], polyline[k]);
+    }
+    const totalRouteMeters = cumPolyDist[polyline.length - 1] || fallbackDistanceMeters || 0;
 
-    // Helper to calculate bearing between two coordinates (0 to 360)
-    const getBearing = (c1: Coordinates, c2: Coordinates) => {
-      const lat1 = (c1.lat * Math.PI) / 180;
-      const lat2 = (c2.lat * Math.PI) / 180;
-      const dLng = ((c2.lng - c1.lng) * Math.PI) / 180;
-      const y = Math.sin(dLng) * Math.cos(lat2);
-      const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
-      return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+    const getIncomingTangentPoint = (edge: CampusGraphEdge | undefined, junction: Coordinates, fallbackPrev: Coordinates): Coordinates => {
+      const geom = edge?.geometry;
+      if (geom && geom.length >= 2) {
+        for (let k = geom.length - 2; k >= 0; k--) {
+          if (this.calculateExactDistanceMeters(geom[k], junction) >= 3) {
+            return geom[k];
+          }
+        }
+        return geom[0];
+      }
+      return fallbackPrev;
     };
 
-    // First instruction: Depart
+    const getOutgoingTangentPoint = (edge: CampusGraphEdge | undefined, junction: Coordinates, fallbackNext: Coordinates): Coordinates => {
+      const geom = edge?.geometry;
+      if (geom && geom.length >= 2) {
+        for (let k = 1; k < geom.length; k++) {
+          if (this.calculateExactDistanceMeters(junction, geom[k]) >= 3) {
+            return geom[k];
+          }
+        }
+        return geom[geom.length - 1];
+      }
+      return fallbackNext;
+    };
+
+    const findMonotonicShapeIndex = (coord: Coordinates, minIdx: number): number => {
+      let bestIdx = minIdx;
+      let bestDist = Infinity;
+      for (let k = minIdx; k < polyline.length; k++) {
+        const d = this.calculateExactDistanceMeters(polyline[k], coord);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = k;
+        }
+        if (d <= 0.5) break;
+      }
+      return bestIdx;
+    };
+
+    const instructions: TurnInstruction[] = [];
+
+    // First instruction: Depart along actual outgoing geometry tangent
     const firstEdge = edges[0];
-    const initialHeading = getBearing(pathNodes[0].coords, pathNodes[1].coords);
+    const firstOutgoingPt = getOutgoingTangentPoint(firstEdge, pathNodes[0].coords, pathNodes[1].coords);
+    const initialHeading = this.getExactBearing(pathNodes[0].coords, firstOutgoingPt);
     const cardinal = this.getCardinalDirection(initialHeading);
 
     instructions.push({
       id: `inst_0`,
       instruction: `Head ${cardinal} on ${firstEdge?.pathName || 'Campus Pathway'}`,
       maneuver: 'depart',
-      distanceMeters: firstEdge?.distanceMeters || 20,
-      durationSeconds: Math.round((firstEdge?.distanceMeters || 20) / speedMps),
-      coordinates: pathNodes[0].coords,
+      distanceMeters: 0, // Backfilled below using cumulative distance to first maneuver
+      durationSeconds: 0,
+      coordinates: polyline[0] || pathNodes[0].coords,
       pathName: firstEdge?.pathName || 'Campus Pathway',
+      startShapeIndex: 0,
     });
 
-    // Intermediate turn instructions
+    // Intermediate turn instructions using road geometry tangents & monotonic polyline indices
+    let searchShapeFrom = 0;
     for (let i = 1; i < pathNodes.length - 1; i++) {
       const prevNode = pathNodes[i - 1];
       const currNode = pathNodes[i];
       const nextNode = pathNodes[i + 1];
+      const prevEdge = edges[i - 1];
       const nextEdge = edges[i];
 
-      const b1 = getBearing(prevNode.coords, currNode.coords);
-      const b2 = getBearing(currNode.coords, nextNode.coords);
+      const inPt = getIncomingTangentPoint(prevEdge, currNode.coords, prevNode.coords);
+      const outPt = getOutgoingTangentPoint(nextEdge, currNode.coords, nextNode.coords);
+
+      const b1 = this.getExactBearing(inPt, currNode.coords);
+      const b2 = this.getExactBearing(currNode.coords, outPt);
 
       let delta = b2 - b1;
       if (delta > 180) delta -= 360;
@@ -965,38 +1122,50 @@ export class RoutingService implements IRoutingService {
       let maneuver: ManeuverType = 'straight';
       let actionText = 'Continue straight onto';
 
-      if (delta > 20 && delta <= 60) {
+      if (delta > 20 && delta <= 55) {
         maneuver = 'slight_right';
         actionText = 'Slight right onto';
-      } else if (delta > 60 && delta <= 125) {
+      } else if (delta > 55 && delta <= 125) {
         maneuver = 'turn_right';
         actionText = 'Turn right onto';
-      } else if (delta > 125) {
+      } else if (delta > 125 && delta <= 165) {
         maneuver = 'sharp_right';
         actionText = 'Sharp right onto';
-      } else if (delta < -20 && delta >= -60) {
+      } else if (delta > 165 || delta < -165) {
+        maneuver = delta >= 0 ? 'sharp_right' : 'sharp_left';
+        actionText = 'Make a U-turn onto';
+      } else if (delta < -20 && delta >= -55) {
         maneuver = 'slight_left';
         actionText = 'Slight left onto';
-      } else if (delta < -60 && delta >= -125) {
+      } else if (delta < -55 && delta >= -125) {
         maneuver = 'turn_left';
         actionText = 'Turn left onto';
-      } else if (delta < -125) {
+      } else if (delta < -125 && delta >= -165) {
         maneuver = 'sharp_left';
         actionText = 'Sharp left onto';
       }
 
-      // Only generate instruction if there is a turn or street name change
-      const prevEdge = edges[i - 1];
-      if (maneuver !== 'straight' || (nextEdge && prevEdge && nextEdge.pathName !== prevEdge.pathName)) {
-        instructions.push({
-          id: `inst_${i}`,
-          instruction: `${actionText} ${nextEdge?.pathName || currNode.name}`,
-          maneuver,
-          distanceMeters: nextEdge?.distanceMeters || 30,
-          durationSeconds: Math.round((nextEdge?.distanceMeters || 30) / speedMps),
-          coordinates: currNode.coords,
-          pathName: nextEdge?.pathName || currNode.name,
-        });
+      const prevRoadName = (prevEdge?.pathName || '').trim().toLowerCase();
+      const nextRoadName = (nextEdge?.pathName || currNode.name || '').trim().toLowerCase();
+      const roadNameChanged = Boolean(nextRoadName && prevRoadName && nextRoadName !== prevRoadName);
+
+      if (maneuver !== 'straight' || roadNameChanged) {
+        const shapeIdx = findMonotonicShapeIndex(currNode.coords, searchShapeFrom);
+        const prevStartIdx = instructions[instructions.length - 1]?.startShapeIndex ?? 0;
+        const gapFromPrev = cumPolyDist[shapeIdx] - cumPolyDist[prevStartIdx];
+        if (gapFromPrev >= 2 || maneuver !== 'straight') {
+          searchShapeFrom = shapeIdx;
+          instructions.push({
+            id: `inst_${i}`,
+            instruction: `${actionText} ${nextEdge?.pathName || currNode.name}`,
+            maneuver,
+            distanceMeters: 0, // Backfilled cleanly below
+            durationSeconds: 0,
+            coordinates: polyline[shapeIdx] || currNode.coords,
+            pathName: nextEdge?.pathName || currNode.name,
+            startShapeIndex: shapeIdx,
+          });
+        }
       }
     }
 
@@ -1006,11 +1175,14 @@ export class RoutingService implements IRoutingService {
       destination.isEntranceConfirmed === false ||
       destination.roadConnectivityStatus === 'pending_verification';
     const finalCoord =
+      polyline[polyline.length - 1] ||
       (!isEntrancePending && (destination.entranceCoordinates || destination.coordinates)) ||
       lastNode.coords;
     const finalName = isEntrancePending
       ? `${destination.shortName || destination.name} (Nearest Verified Road Access Point)`
-      : (destination.entranceCoordinates ? `${destination.shortName || destination.name} Entrance` : (destination.shortName || destination.name));
+      : destination.entranceCoordinates
+      ? `${destination.shortName || destination.name} Entrance`
+      : destination.shortName || destination.name;
 
     instructions.push({
       id: `inst_${pathNodes.length}`,
@@ -1020,7 +1192,24 @@ export class RoutingService implements IRoutingService {
       durationSeconds: 0,
       coordinates: finalCoord,
       pathName: finalName,
+      startShapeIndex: polyline.length - 1,
     });
+
+    // Backfill exact cumulative leg distances & durations from startShapeIndex to next maneuver startShapeIndex
+    for (let idx = 0; idx < instructions.length - 1; idx++) {
+      const s0 = instructions[idx].startShapeIndex ?? 0;
+      const s1 = instructions[idx + 1].startShapeIndex ?? polyline.length - 1;
+      const legMeters = Math.max(0, Math.round(cumPolyDist[s1] - cumPolyDist[s0]));
+      instructions[idx].distanceMeters = legMeters;
+      instructions[idx].durationSeconds = Math.max(0, Math.round(legMeters / speedMps));
+    }
+
+    // Ensure at least non-zero depart length if short fallback exists
+    if (instructions.length === 2 && instructions[0].distanceMeters === 0 && totalRouteMeters > 0) {
+      const dist = Math.max(1, Math.round(totalRouteMeters));
+      instructions[0].distanceMeters = dist;
+      instructions[0].durationSeconds = Math.max(1, Math.round(dist / speedMps));
+    }
 
     return instructions;
   }
@@ -1285,7 +1474,9 @@ export class RoutingService implements IRoutingService {
           const instructions: TurnInstruction[] = geoapifyResult.steps.map((st, i) => ({
             id: `inst_geoapify_${i}`,
             instruction: st.instruction,
-            maneuver: (i === geoapifyResult.steps.length - 1 ? 'arrive' : 'turn_right') as ManeuverType,
+            maneuver: (i === geoapifyResult.steps.length - 1
+              ? 'arrive'
+              : mapTextInstructionManeuver(st.instruction)) as ManeuverType,
             distanceMeters: st.distanceMeters,
             durationSeconds: st.durationSeconds,
             coordinates: st.coordinates,
@@ -2595,7 +2786,11 @@ export class RoutingService implements IRoutingService {
           break;
         }
 
-        const effectiveTotalDistance = Math.max(1, totalDistance + extraDestRoadMeters);
+        const computedPolylineDistance = Math.round(this.calculatePolylineLengthMeters(compiledCoords));
+        const effectiveTotalDistance = Math.max(
+          1,
+          computedPolylineDistance > 0 ? computedPolylineDistance : totalDistance + extraDestRoadMeters
+        );
         const effectiveEstimatedMinutes = Math.max(1, Math.round(effectiveTotalDistance / speedMps / 60));
 
         const validation = routeQualityService.validateRouteGeometry({

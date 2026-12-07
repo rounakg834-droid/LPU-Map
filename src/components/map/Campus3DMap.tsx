@@ -32,7 +32,8 @@ import { campusRouteGraph } from '../../data/campusRouteGraph';
 import { osmBuildingsService } from '../../services/osmBuildingsService';
 import { getWebGLStatus } from '../../utils/webglSupport';
 import { CampusLocation, LocationCategory } from '../../types/location';
-import { GeoPosition, RoutePlan } from '../../types/navigation';
+import { GeoPosition, RoutePlan, TurnInstruction } from '../../types/navigation';
+import { createTurnHighlightElement } from '../../utils/turnHighlightMarker';
 import { PublicCampusEvent } from '../../types/events';
 import { RoadClosure } from '../../types/roadClosure';
 import { LiveLocationShare } from '../../types/locationSharing';
@@ -149,9 +150,11 @@ interface Campus3DMapProps {
   isFollowing?: boolean;
   onSetIsFollowing?: (following: boolean) => void;
   snappedCoords?: { lat: number; lng: number } | null;
+  isOffRoute?: boolean;
   roadBearing?: number;
   traveledCoords?: { lat: number; lng: number }[];
   remainingCoords?: { lat: number; lng: number }[];
+  upcomingTurn?: TurnInstruction | null;
   isNorthUp?: boolean;
   onToggleNorthUp?: () => void;
   events?: PublicCampusEvent[];
@@ -184,9 +187,11 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
   isFollowing = true,
   onSetIsFollowing,
   snappedCoords = null,
+  isOffRoute = false,
   roadBearing = 0,
   traveledCoords = [],
   remainingCoords = [],
+  upcomingTurn = null,
   isNorthUp = false,
   events = [],
   selectedEvent = null,
@@ -208,6 +213,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
   const userMarkerElementRef = useRef<HTMLDivElement | null>(null);
   const destinationMarkerRef = useRef<Marker | null>(null);
   const destinationMarkerIdRef = useRef<string | null>(null);
+  const turnHighlightMarkerRef = useRef<Marker | null>(null);
   const friendMarkerRef = useRef<Marker | null>(null);
   const eventMarkersRef = useRef<Marker[]>([]);
   const buildingMarkersRef = useRef<Marker[]>([]);
@@ -1113,7 +1119,16 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         destinationMarkerRef.current = null;
         destinationMarkerIdRef.current = null;
       }
+      if (turnHighlightMarkerRef.current) {
+        turnHighlightMarkerRef.current.remove();
+        turnHighlightMarkerRef.current = null;
+      }
       return;
+    }
+
+    if (turnHighlightMarkerRef.current) {
+      turnHighlightMarkerRef.current.remove();
+      turnHighlightMarkerRef.current = null;
     }
 
     if (altSource) {
@@ -1236,6 +1251,15 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
       }
     }
 
+    if (isNavigating && upcomingTurn && upcomingTurn.maneuver !== 'arrive' && upcomingTurn.coordinates) {
+      turnHighlightMarkerRef.current = new maplibregl.Marker({
+        element: createTurnHighlightElement(upcomingTurn),
+        anchor: 'center',
+      })
+        .setLngLat([upcomingTurn.coordinates.lng, upcomingTurn.coordinates.lat])
+        .addTo(map);
+    }
+
     // On initial navigation preview launch, frame all candidate routes nicely above bottom card without yanking on route selection
     if (!isNavigating && activeRoute.pathCoordinates.length > 1) {
       const previewKey = `${activeRoute.destination.id}:${activeRoute.mode}:${routeOptions.length}:${
@@ -1267,7 +1291,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     } else if (isNavigating) {
       lastFittedPreviewKeyRef.current = null;
     }
-  }, [activeRoute, routeOptions, selectedRouteIndex, traveledCoords, remainingCoords, isNavigating, styleVersion, prefersReducedMotion]);
+  }, [activeRoute, routeOptions, selectedRouteIndex, traveledCoords, remainingCoords, isNavigating, styleVersion, prefersReducedMotion, upcomingTurn]);
 
   // 5. Google Maps Navigation Directional Arrow / Chevron Marker
   useEffect(() => {
@@ -1284,7 +1308,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     }
 
     const { latitude, longitude, speed, heading: gpsHeading } = userPosition.coords;
-    const effectiveCoords = snappedCoords || { lat: latitude, lng: longitude };
+    const effectiveCoords = isNavigating && snappedCoords && !isOffRoute ? snappedCoords : { lat: latitude, lng: longitude };
     const userLngLat: [number, number] = [effectiveCoords.lng, effectiveCoords.lat];
 
     // Calculate reliable movement heading vs stationary stabilization
@@ -1737,7 +1761,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
       <div
         className={`fixed right-[max(0.625rem,env(safe-area-inset-right,0px))] sm:right-6 ${
           isNavigating
-            ? 'bottom-28'
+            ? 'bottom-[9.5rem] md:bottom-8'
             : isPreviewing
             ? 'top-[calc(3rem+env(safe-area-inset-top,0px))] md:top-auto md:bottom-8'
             : isBottomSheetOpen

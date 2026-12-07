@@ -32,7 +32,7 @@ import { useDeviceOrientation } from './hooks/useDeviceOrientation';
 import { useSavedPlaces } from './hooks/useSavedPlaces';
 import { CAMPUS_LOCATIONS } from './data/locations';
 import { CampusLocation, LocationCategory } from './types/location';
-import { NavigationMode, RoutePlan } from './types/navigation';
+import { NavigationMode, RoutePlan, TurnInstruction } from './types/navigation';
 import { routingService } from './services/routingService';
 import { voiceNavigationService } from './services/voiceNavigationService';
 import { eventService } from './services/eventService';
@@ -858,14 +858,67 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     }
   }, [friendShare?.revoked, friendShare?.creatorDisplayName, isNavigatingToFriend, showToast]);
 
-  // 6. Navigation real-time geometric calculation along active polyline
+  // 6. Navigation real-time geometric calculation along active polyline with monotonic jitter guard
+  const routeProgressRef = useRef<{
+    routeKey: string;
+    minProgressMeters: number;
+    lastSegmentIndex: number;
+  }>({ routeKey: '', minProgressMeters: 0, lastSegmentIndex: 0 });
+
+  const activeRouteKey = activeRoute
+    ? `${activeRoute.id || 'r'}:${activeRoute.destination.id}:${activeRoute.distanceMeters}:${activeRoute.pathCoordinates.length}`
+    : '';
+
   const navigationRouteDetails = useMemo(() => {
     if (!activeRoute) return null;
+    const isSameRoute = routeProgressRef.current.routeKey === activeRouteKey;
     const userCoord = position
       ? { lat: position.coords.latitude, lng: position.coords.longitude }
       : null;
-    return routingService.calculateRemainingDistanceAlongRoute(userCoord, activeRoute);
-  }, [activeRoute, position]);
+    return routingService.calculateRemainingDistanceAlongRoute(
+      userCoord,
+      activeRoute,
+      isSameRoute
+        ? {
+            minProgressMeters: routeProgressRef.current.minProgressMeters,
+            lastSegmentIndex: routeProgressRef.current.lastSegmentIndex,
+            gpsAccuracyMeters: position?.coords.accuracy,
+          }
+        : {
+            minProgressMeters: 0,
+            lastSegmentIndex: 0,
+            gpsAccuracyMeters: position?.coords.accuracy,
+          }
+    );
+  }, [activeRoute, activeRouteKey, position]);
+
+  useEffect(() => {
+    if (!activeRoute || !isNavigating) {
+      routeProgressRef.current = { routeKey: '', minProgressMeters: 0, lastSegmentIndex: 0 };
+      return;
+    }
+    if (routeProgressRef.current.routeKey !== activeRouteKey) {
+      routeProgressRef.current = {
+        routeKey: activeRouteKey,
+        minProgressMeters: navigationRouteDetails?.progressMeters ?? 0,
+        lastSegmentIndex: navigationRouteDetails?.snappedSegmentIndex ?? 0,
+      };
+      return;
+    }
+    if (navigationRouteDetails && !navigationRouteDetails.isOffRoute) {
+      routeProgressRef.current = {
+        routeKey: activeRouteKey,
+        minProgressMeters: Math.max(
+          routeProgressRef.current.minProgressMeters,
+          navigationRouteDetails.progressMeters
+        ),
+        lastSegmentIndex: Math.max(
+          routeProgressRef.current.lastSegmentIndex,
+          navigationRouteDetails.snappedSegmentIndex
+        ),
+      };
+    }
+  }, [activeRoute, activeRouteKey, isNavigating, navigationRouteDetails]);
 
   // Dynamically advance step index based on user progress along polyline
   useEffect(() => {
@@ -1177,8 +1230,17 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     );
   }, [activeRoute, navigationRouteDetails, position, currentInstructionIndex]);
 
+  const upcomingTurnInstruction: TurnInstruction | null = useMemo(() => {
+    if (!isNavigating || hasArrived || !activeRoute || activeRoute.instructions.length === 0) {
+      return null;
+    }
+    const nextStep = activeRoute.instructions[currentInstructionIndex + 1];
+    if (nextStep) return nextStep;
+    return activeRoute.instructions[currentInstructionIndex] || null;
+  }, [isNavigating, hasArrived, activeRoute, currentInstructionIndex]);
+
   const remainingMinutes = useMemo(() => {
-    if (!activeRoute) return 0;
+    if (!activeRoute || remainingDistanceMeters <= 0) return 0;
     const speedKmh =
       activeRoute.mode === 'bike'
         ? 14
@@ -1243,6 +1305,8 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           roadBearing={navigationRouteDetails?.roadBearing}
           traveledCoords={navigationRouteDetails?.traveledCoords}
           remainingCoords={navigationRouteDetails?.remainingCoords}
+          upcomingTurn={upcomingTurnInstruction}
+          isOffRoute={Boolean(navigationRouteDetails?.isOffRoute)}
           isNorthUp={isNorthUp}
           onToggleNorthUp={() => setIsNorthUp(!isNorthUp)}
           events={events}
@@ -1274,7 +1338,10 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           onUserInteracted={handleUserInteracted}
           onRecenterGps={handleRecenterGps}
           heading={heading}
+          snappedCoords={navigationRouteDetails?.snappedCoords}
+          isOffRoute={Boolean(navigationRouteDetails?.isOffRoute)}
           roadBearing={navigationRouteDetails?.roadBearing}
+          upcomingTurn={upcomingTurnInstruction}
           onRequestOrientationPermission={requestOrientationPermission}
           selectedCategory={selectedCategory}
           activeRoute={activeRoute}

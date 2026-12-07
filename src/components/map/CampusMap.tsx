@@ -22,8 +22,8 @@ import {
 import { LPU_CAMPUS_CENTER, LPU_CAMPUS_BOUNDS } from '../../data/campusBounds';
 import { CUSTOM_CAMPUS_BUILDINGS } from '../../data/customCampusBuildings';
 import { campusRouteGraph } from '../../data/campusRouteGraph';
-import { CampusLocation, LocationCategory } from '../../types/location';
-import { GeoPosition, RoutePlan } from '../../types/navigation';
+import { CampusLocation, Coordinates, LocationCategory } from '../../types/location';
+import { GeoPosition, RoutePlan, TurnInstruction } from '../../types/navigation';
 import { PublicCampusEvent } from '../../types/events';
 import { RoadClosure } from '../../types/roadClosure';
 import { LiveLocationShare } from '../../types/locationSharing';
@@ -34,6 +34,7 @@ import {
   addCampusBoundaryOutlineLayers,
   createCampusTerritoryLabelMarkers,
 } from '../../utils/campusBoundaryMapLayers';
+import { createTurnHighlightElement } from '../../utils/turnHighlightMarker';
 
 // OpenFreeMap Liberty Vector Style URL
 export const OPENFREEMAP_LIBERTY_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -73,7 +74,10 @@ export interface CampusMapProps {
   onUserInteracted: () => void;
   onRecenterGps: () => void;
   heading: number | null;
+  snappedCoords?: Coordinates | null;
+  isOffRoute?: boolean;
   roadBearing?: number;
+  upcomingTurn?: TurnInstruction | null;
   onRequestOrientationPermission: () => void;
   selectedCategory?: LocationCategory | 'all';
   activeRoute?: RoutePlan | null;
@@ -107,7 +111,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   onUserInteracted,
   onRecenterGps,
   heading,
+  snappedCoords = null,
+  isOffRoute = false,
   roadBearing,
+  upcomingTurn = null,
   selectedCategory = 'all',
   activeRoute = null,
   routeOptions = [],
@@ -141,6 +148,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   const destinationMarkerRef = useRef<Marker | null>(null);
   const roadAccessMarkerRef = useRef<Marker | null>(null);
   const originMarkerRef = useRef<Marker | null>(null);
+  const turnHighlightMarkerRef = useRef<Marker | null>(null);
   const candidateMarkersRef = useRef<Marker[]>([]);
   const eventMarkersRef = useRef<Marker[]>([]);
   const friendMarkerRef = useRef<Marker | null>(null);
@@ -837,8 +845,12 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       return;
     }
 
-    const userLngLat: [number, number] = [userPosition.coords.longitude, userPosition.coords.latitude];
-    const currentCoord = { lat: userPosition.coords.latitude, lng: userPosition.coords.longitude };
+    const effectiveCoord =
+      isNavigating && snappedCoords && !isOffRoute
+        ? snappedCoords
+        : { lat: userPosition.coords.latitude, lng: userPosition.coords.longitude };
+    const userLngLat: [number, number] = [effectiveCoord.lng, effectiveCoord.lat];
+    const currentCoord = effectiveCoord;
     const gpsHeading = userPosition.coords.heading;
     const gpsSpeed = userPosition.coords.speed;
     const gpsAccuracy = userPosition.coords.accuracy;
@@ -1034,7 +1046,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         arrowAnimFrameRef.current = null;
       }
     };
-  }, [userPosition, heading, roadBearing, isFollowing, isNavigating, isNorthUp]);
+  }, [userPosition, heading, roadBearing, isFollowing, isNavigating, isNorthUp, snappedCoords, isOffRoute]);
 
   // 4. Update Active Turn-by-Turn Route GeoJSON & Destination Pin
   useEffect(() => {
@@ -1052,6 +1064,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     if (roadAccessMarkerRef.current) {
       roadAccessMarkerRef.current.remove();
       roadAccessMarkerRef.current = null;
+    }
+    if (turnHighlightMarkerRef.current) {
+      turnHighlightMarkerRef.current.remove();
+      turnHighlightMarkerRef.current = null;
     }
 
     const routeSource = map.getSource('active-route') as maplibregl.GeoJSONSource;
@@ -1238,6 +1254,16 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           .setLngLat([destCoords.lng, destCoords.lat])
           .addTo(map);
       }
+
+      // Upcoming Turning Point Highlight during Active Navigation
+      if (isNavigating && upcomingTurn && upcomingTurn.maneuver !== 'arrive' && upcomingTurn.coordinates) {
+        turnHighlightMarkerRef.current = new maplibregl.Marker({
+          element: createTurnHighlightElement(upcomingTurn),
+          anchor: 'center',
+        })
+          .setLngLat([upcomingTurn.coordinates.lng, upcomingTurn.coordinates.lat])
+          .addTo(map);
+      }
     } else {
       lastFittedPreviewKeyRef.current = null;
       routeSource.setData({
@@ -1257,7 +1283,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         });
       }
     }
-  }, [activeRoute, routeOptions, selectedRouteIndex, isNavigating, isPreviewing, isFollowing]);
+  }, [activeRoute, routeOptions, selectedRouteIndex, isNavigating, isPreviewing, isFollowing, upcomingTurn]);
 
   // 5. Live Campus Events Markers
   useEffect(() => {
@@ -1503,7 +1529,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       <div
         className={`fixed sm:absolute right-[max(0.625rem,env(safe-area-inset-right,0px))] sm:right-6 z-20 pointer-events-auto flex flex-col items-end gap-1 sm:gap-2 transition-all duration-300 ${
           isNavigating
-            ? 'bottom-48 sm:top-20 sm:bottom-auto'
+            ? 'bottom-[9.5rem] sm:top-20 sm:bottom-auto'
             : isPreviewing
             ? 'top-[calc(3rem+env(safe-area-inset-top,0px))] sm:top-40 sm:bottom-auto'
             : selectedLocation || selectedEvent || friendShare
