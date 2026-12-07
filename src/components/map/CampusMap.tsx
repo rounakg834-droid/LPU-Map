@@ -35,6 +35,11 @@ import {
   createCampusTerritoryLabelMarkers,
 } from '../../utils/campusBoundaryMapLayers';
 import { createTurnHighlightElement } from '../../utils/turnHighlightMarker';
+import {
+  addSatelliteImageryLayer,
+  isSatelliteTileError,
+  ESRI_SATELLITE_SHORT_ATTRIBUTION,
+} from '../../utils/satelliteImagery';
 
 // OpenFreeMap Liberty Vector Style URL
 export const OPENFREEMAP_LIBERTY_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -100,6 +105,8 @@ export interface CampusMapProps {
   onOpenShareModal?: () => void;
   onOpenEmergencyModal?: () => void;
   onOpenReportClosureModal?: () => void;
+  isSatellite?: boolean;
+  isBottomSheetOpen?: boolean;
 }
 
 export const CampusMap: React.FC<CampusMapProps> = ({
@@ -134,9 +141,15 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   onSelectClosure,
   onOpenShareModal,
   onOpenEmergencyModal,
+  isSatellite = false,
+  isBottomSheetOpen = false,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const [styleVersion, setStyleVersion] = useState<number>(0);
+  const [satelliteError, setSatelliteError] = useState<boolean>(false);
+  const isSatelliteRef = useRef<boolean>(isSatellite);
+  isSatelliteRef.current = isSatellite;
 
   const userMarkerRef = useRef<Marker | null>(null);
   const userMarkerElementRef = useRef<HTMLDivElement | null>(null);
@@ -200,8 +213,9 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       pitch: 0,
       maxPitch: 0, // Strict 2D Mode per requirement
       bearing: 0,
-      minZoom: 13.8,
+      minZoom: 13.5,
       maxZoom: 20,
+      maxTileCacheSize: 512,
       maxBounds: [
         [LPU_CAMPUS_BOUNDS.southWest.lng - 0.015, LPU_CAMPUS_BOUNDS.southWest.lat - 0.015],
         [LPU_CAMPUS_BOUNDS.northEast.lng + 0.015, LPU_CAMPUS_BOUNDS.northEast.lat + 0.015],
@@ -227,6 +241,14 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     const setupLayers = () => {
       if (isStyleConfigured) return;
       isStyleConfigured = true;
+
+      // -1. Progressive-zoom Satellite Imagery base layer (toggled cleanly by Satellite mode)
+      addSatelliteImageryLayer(map, {
+        sourceId: 'campus-satellite',
+        layerId: 'campus-satellite-layer',
+        visible: isSatelliteRef.current,
+        opacity: 1,
+      });
 
       // 0. Campus Geofencing Boundary Shade & Territory Labels
       addCampusBoundaryShadeLayers(map);
@@ -540,16 +562,23 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           },
         });
       }
+
+      setStyleVersion((v) => v + 1);
     };
 
     map.on('load', setupLayers);
 
-    // Fallback: If OpenFreeMap Liberty style network request fails, fall back to raster style
+    // Fallback: If OpenFreeMap Liberty style network request fails, fall back to raster style;
+    // if satellite tile requests fail, reveal verified campus basemap instead of blank tiles.
     map.on('error', (e) => {
       if (!isStyleConfigured && e?.error?.message?.includes('style')) {
         console.warn('OpenFreeMap style network error. Loading local fallback style:', e.error);
         map.setStyle(FALLBACK_STYLE);
         map.once('style.load', setupLayers);
+        return;
+      }
+      if (isSatelliteTileError(e, 'campus-satellite')) {
+        setSatelliteError(true);
       }
     });
 
@@ -664,6 +693,91 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       mapRef.current = null;
     };
   }, []);
+
+  // 1b. Reset satellite error state when switching into Satellite mode so tiles retry cleanly
+  useEffect(() => {
+    if (isSatellite) {
+      setSatelliteError(false);
+    }
+  }, [isSatellite]);
+
+  // 1c. Synchronize 2D Vector vs. Top-Down Satellite imagery layer visibility & contrast styling
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || styleVersion === 0) return;
+
+    const showSat = Boolean(isSatellite && !satelliteError);
+
+    if (map.getLayer('campus-satellite-layer')) {
+      map.setLayoutProperty('campus-satellite-layer', 'visibility', showSat ? 'visible' : 'none');
+    }
+
+    if (map.getLayer('campus-outside-mask-fill')) {
+      map.setPaintProperty('campus-outside-mask-fill', 'fill-opacity', showSat ? 0.1 : 0.14);
+    }
+    if (map.getLayer('campus-boundary-inside-fill')) {
+      map.setPaintProperty('campus-boundary-inside-fill', 'fill-opacity', showSat ? 0.02 : 0.06);
+    }
+
+    if (map.getLayer('campus-buildings-fill')) {
+      map.setPaintProperty(
+        'campus-buildings-fill',
+        'fill-opacity',
+        showSat
+          ? [
+              'case',
+              ['boolean', ['feature-state', 'selected'], false],
+              0.38,
+              ['boolean', ['feature-state', 'hover'], false],
+              0.24,
+              0.05,
+            ]
+          : 0.88
+      );
+    }
+    if (map.getLayer('campus-buildings-line')) {
+      map.setPaintProperty(
+        'campus-buildings-line',
+        'line-color',
+        showSat
+          ? [
+              'case',
+              ['boolean', ['feature-state', 'selected'], false],
+              '#38bdf8',
+              ['==', ['get', 'hasOsmName'], true],
+              '#bae6fd',
+              '#e2e8f0',
+            ]
+          : [
+              'case',
+              ['boolean', ['feature-state', 'selected'], false],
+              '#1d4ed8',
+              ['==', ['get', 'hasOsmName'], true],
+              '#818cf8',
+              '#94a3b8',
+            ]
+      );
+      map.setPaintProperty('campus-buildings-line', 'line-opacity', showSat ? 0.65 : 1);
+    }
+    if (map.getLayer('campus-buildings-labels')) {
+      map.setPaintProperty('campus-buildings-labels', 'text-color', showSat ? '#ffffff' : '#0f172a');
+      map.setPaintProperty(
+        'campus-buildings-labels',
+        'text-halo-color',
+        showSat ? 'rgba(15, 23, 42, 0.92)' : '#ffffff'
+      );
+    }
+    if (map.getLayer('campus-highways-roads-casing')) {
+      map.setPaintProperty('campus-highways-roads-casing', 'line-opacity', showSat ? 0.36 : 0.55);
+    }
+    if (map.getLayer('campus-highways-roads')) {
+      map.setPaintProperty('campus-highways-roads', 'line-opacity', showSat ? 0.52 : 0.95);
+    }
+    if (map.getLayer('campus-highways-walkways')) {
+      map.setPaintProperty('campus-highways-walkways', 'line-color', showSat ? '#38bdf8' : '#0284c7');
+      map.setPaintProperty('campus-highways-walkways', 'line-opacity', showSat ? 0.88 : 0.72);
+    }
+  }, [isSatellite, styleVersion, satelliteError]);
 
   // 2. Render Verified Candidate Location Markers (Main Gate, Mittal Auditorium, Uni Health Center, UniMall)
   useEffect(() => {
@@ -1607,6 +1721,27 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Satellite Imagery Provider Attribution & Progressive Fallback Badge */}
+      {isSatellite && !isNavigating && (
+        <div
+          data-testid="satellite-attribution-pill"
+          className={`fixed bottom-2.5 sm:bottom-4 left-3 sm:left-4 z-20 pointer-events-none ${
+            isBottomSheetOpen ? 'hidden md:flex' : 'flex'
+          } items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/75 text-slate-100 backdrop-blur-md border border-white/15 text-[10px] font-medium shadow-sm`}
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              satelliteError ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
+            }`}
+          />
+          <span>
+            {satelliteError
+              ? 'Satellite temporarily unavailable — showing campus map'
+              : `${ESRI_SATELLITE_SHORT_ATTRIBUTION} • Z${zoom}`}
+          </span>
+        </div>
+      )}
 
       {/* Admin OSM Debug Diagnostic Overlay */}
       {showAdminDebugLayer && (

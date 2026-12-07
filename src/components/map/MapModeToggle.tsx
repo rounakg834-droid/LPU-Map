@@ -1,7 +1,7 @@
 import React from 'react';
-import { Layers, Box } from 'lucide-react';
+import { Layers, Globe, Box } from 'lucide-react';
 
-export type MapDisplayMode = '2d' | '3d';
+export type MapDisplayMode = '2d' | 'satellite' | '3d';
 
 interface MapModeToggleProps {
   mode: MapDisplayMode;
@@ -20,28 +20,49 @@ export const MapModeToggle: React.FC<MapModeToggleProps> = ({
 }) => {
   return (
     <div
-      className={`inline-flex items-center p-0.5 bg-white/80 dark:bg-slate-900/80 backdrop-blur-2xl rounded-full border border-black/[0.06] dark:border-white/[0.08] shadow-[0_4px_16px_rgba(0,0,0,0.06)] pointer-events-auto transition-all ${className}`}
+      className={`inline-flex items-center p-0.5 bg-white/85 dark:bg-slate-900/85 backdrop-blur-2xl rounded-full border border-black/[0.06] dark:border-white/[0.08] shadow-[0_4px_16px_rgba(0,0,0,0.06)] pointer-events-auto transition-all ${className}`}
       role="group"
       aria-label="Map Perspective Mode"
     >
-      {/* 2D Navigation Mode */}
+      {/* 2D Standard Map Mode */}
       <button
         type="button"
+        data-testid="map-mode-2d"
+        aria-pressed={mode === '2d'}
         onClick={() => onChangeMode('2d')}
-        className={`flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-semibold leading-tight transition-all duration-200 active:scale-95 ${
+        className={`flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-semibold leading-tight transition-all duration-200 active:scale-95 ${
           mode === '2d'
             ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
             : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
         }`}
-        title="2D Navigation Mode: Lightweight canvas for turn-by-turn guidance"
+        title="2D Standard Map Mode: Vector streets, footprints & turn-by-turn guidance"
       >
         <Layers className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
         <span>2D</span>
       </button>
 
-      {/* 3D Explore Mode */}
+      {/* Satellite Top-Down Imagery Mode */}
       <button
         type="button"
+        data-testid="map-mode-satellite"
+        aria-pressed={mode === 'satellite'}
+        onClick={() => onChangeMode('satellite')}
+        className={`flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-semibold leading-tight transition-all duration-200 active:scale-95 ${
+          mode === 'satellite'
+            ? 'bg-emerald-700 text-white dark:bg-emerald-500 dark:text-slate-950 shadow-sm'
+            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+        }`}
+        title="Satellite Mode: Top-down high-resolution LPU aerial imagery with campus labels & paths"
+      >
+        <Globe className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+        <span>Satellite</span>
+      </button>
+
+      {/* 3D Satellite & Buildings Mode */}
+      <button
+        type="button"
+        data-testid="map-mode-3d"
+        aria-pressed={mode === '3d'}
         onClick={() => {
           if (is3DDisabled) {
             on3DDisabledClick?.();
@@ -59,7 +80,7 @@ export const MapModeToggle: React.FC<MapModeToggleProps> = ({
         title={
           is3DDisabled
             ? '3D Campus View requires WebGL support'
-            : '3D Campus View: Extruded buildings, tilted navigation & Robo Park 3D landmark'
+            : '3D Mode: Tilted satellite ground with extruded campus buildings & Robo Park 3D'
         }
       >
         <Box className="w-3 h-3 sm:w-3.5 sm:h-3.5" />

@@ -573,7 +573,9 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       }
 
       if (newMode === '3d') {
-        showToast('🏙️ 3D Campus View: Extruded buildings & Robo Park 3D robot landmark', 'info');
+        showToast('🏙️ 3D Satellite View: Aerial campus imagery, 3D buildings & tilted view', 'info');
+      } else if (newMode === 'satellite') {
+        showToast('🛰️ Satellite View: Full LPU campus aerial imagery with progressive zoom detail', 'info');
       } else {
         showToast('🗺️ MapLibre + OpenStreetMap: Valhalla road routing with verified campus fallback', 'info');
       }
@@ -1365,6 +1367,10 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           onOpenShareModal={() => setIsShareModalOpen(true)}
           onOpenEmergencyModal={() => setIsEmergencyModalOpen(true)}
           onOpenReportClosureModal={() => setIsReportClosureModalOpen(true)}
+          isSatellite={mapMode === 'satellite'}
+          isBottomSheetOpen={Boolean(
+            selectedLocation || selectedEvent || isPreviewing || (friendShare && isFriendSheetOpen)
+          )}
         />
       )}
 

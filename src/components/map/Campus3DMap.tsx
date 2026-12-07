@@ -43,6 +43,11 @@ import {
   createCampusTerritoryLabelMarkers,
 } from '../../utils/campusBoundaryMapLayers';
 import { createRoboPark3DLayer, ROBO_PARK_3D_LAYER_ID } from '../../utils/roboPark3DLayer';
+import {
+  addSatelliteImageryLayer,
+  isSatelliteTileError,
+  ESRI_SATELLITE_SHORT_ATTRIBUTION,
+} from '../../utils/satelliteImagery';
 
 const OPENFREEMAP_LIBERTY_STYLE_3D = 'https://tiles.openfreemap.org/styles/liberty';
 
@@ -240,6 +245,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
   const [zoom, setZoom] = useState<number>(initialZoom);
   const [styleVersion, setStyleVersion] = useState<number>(0);
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [satelliteError, setSatelliteError] = useState<boolean>(false);
   const [hoveredBuildingName, setHoveredBuildingName] = useState<string | null>(null);
   const selectedFeatureIdRef = useRef<string | null>(null);
 
@@ -275,11 +281,12 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         pitch: 60,
         bearing: -20,
         maxPitch: 80,
-        minZoom: 14,
+        minZoom: 13.5,
         maxZoom: 20,
+        maxTileCacheSize: 512,
         maxBounds: [
-          [LPU_CAMPUS_BOUNDS.southWest.lng - 0.01, LPU_CAMPUS_BOUNDS.southWest.lat - 0.01],
-          [LPU_CAMPUS_BOUNDS.northEast.lng + 0.01, LPU_CAMPUS_BOUNDS.northEast.lat + 0.01],
+          [LPU_CAMPUS_BOUNDS.southWest.lng - 0.015, LPU_CAMPUS_BOUNDS.southWest.lat - 0.015],
+          [LPU_CAMPUS_BOUNDS.northEast.lng + 0.015, LPU_CAMPUS_BOUNDS.northEast.lat + 0.015],
         ],
         attributionControl: false,
       });
@@ -355,6 +362,14 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         // Ignore if light API unsupported on current style phase
       }
 
+      // -1. Progressive-Zoom Satellite Imagery Ground Layer (beneath boundaries, roads & 3D buildings)
+      addSatelliteImageryLayer(map, {
+        sourceId: 'campus-satellite-3d',
+        layerId: 'campus-satellite-layer-3d',
+        visible: true,
+        opacity: 1,
+      });
+
       // 0. Campus Geofencing Boundary Shade & Territory Labels
       addCampusBoundaryShadeLayers(map, '-3d');
       geofenceLabelsRef.current.forEach((m) => m.remove());
@@ -380,10 +395,10 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
             'line-join': 'round',
           },
           paint: {
-            'line-color': '#0284c7',
+            'line-color': '#38bdf8',
             'line-width': ['interpolate', ['linear'], ['zoom'], 14, 1.3, 17, 2.5, 19, 3.8],
             'line-dasharray': [2, 1.5],
-            'line-opacity': 0.72,
+            'line-opacity': 0.86,
           },
         });
       }
@@ -399,9 +414,9 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
             'line-join': 'round',
           },
           paint: {
-            'line-color': '#64748b',
+            'line-color': '#475569',
             'line-width': ['interpolate', ['linear'], ['zoom'], 14, 3, 17, 5.5, 19, 8.5],
-            'line-opacity': 0.55,
+            'line-opacity': 0.42,
           },
         });
       }
@@ -419,7 +434,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
           paint: {
             'line-color': '#f8fafc',
             'line-width': ['interpolate', ['linear'], ['zoom'], 14, 1.8, 17, 3.8, 19, 6.2],
-            'line-opacity': 0.96,
+            'line-opacity': 0.62,
           },
         });
       }
@@ -662,6 +677,13 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
       const msg = String(e?.error?.message || e?.message || '').toLowerCase();
       if (msg.includes('webgl')) {
         setWebglError('WebGL rendering error detected on this device.');
+        return;
+      }
+      if (isSatelliteTileError(e, 'campus-satellite-3d')) {
+        setSatelliteError(true);
+        if (map.getLayer('campus-satellite-layer-3d')) {
+          map.setLayoutProperty('campus-satellite-layer-3d', 'visibility', 'none');
+        }
         return;
       }
       if (!isStyleConfigured && (msg.includes('style') || msg.includes('openfreemap') || msg.includes('fetch'))) {
@@ -1852,19 +1874,26 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         </div>
       </div>
 
-      {/* 3D Mode Visual Badge / HUD (Visible on both mobile & desktop when not covered by navigation/sheets) */}
+      {/* 3D Mode Visual Badge & Satellite Attribution HUD */}
       {!isNavigating && !webglError && (
         <div
+          data-testid="campus-3d-hud"
           className={`fixed bottom-4 sm:bottom-6 left-3 sm:left-4 z-20 pointer-events-none ${
             isBottomSheetOpen ? 'hidden md:flex' : 'flex'
-          } items-center space-x-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] text-slate-600 dark:text-slate-300 text-[10px] font-medium shadow-sm`}
+          } items-center space-x-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-slate-900/80 text-slate-100 backdrop-blur-xl border border-white/15 text-[10px] font-medium shadow-sm`}
         >
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              satelliteError ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
+            }`}
+          />
           <span className="sm:hidden">
-            3D • {pitch}° • Z{zoom}
+            3D{satelliteError ? '' : ' Sat'} • {pitch}° • Z{zoom}
           </span>
           <span className="hidden sm:inline">
-            3D WebGL • Pitch {pitch}° • Bearing {bearing}° • Zoom {zoom}
+            {satelliteError
+              ? `3D WebGL • Pitch ${pitch}° • Bearing ${bearing}° • Zoom ${zoom} (Satellite fallback)`
+              : `3D • Pitch ${pitch}° • Z${zoom} • ${ESRI_SATELLITE_SHORT_ATTRIBUTION}`}
           </span>
         </div>
       )}

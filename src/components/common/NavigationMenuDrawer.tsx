@@ -13,10 +13,12 @@ import {
   LogOut,
   Lock,
   Layers,
+  Globe,
   Box
 } from 'lucide-react';
 import { authService } from '../../services/authService';
 import { StudentAuthProfile } from '../../types/events';
+import { MapDisplayMode } from '../map/MapModeToggle';
 
 interface NavigationMenuDrawerProps {
   isOpen: boolean;
@@ -30,8 +32,8 @@ interface NavigationMenuDrawerProps {
   onOpenReportClosure: () => void;
   savedCount: number;
   isSharingActive: boolean;
-  mapMode?: '2d' | '3d';
-  onToggleMapMode?: (mode: '2d' | '3d') => void;
+  mapMode?: MapDisplayMode;
+  onToggleMapMode?: (mode: MapDisplayMode) => void;
 }
 
 export const NavigationMenuDrawer: React.FC<NavigationMenuDrawerProps> = ({
@@ -172,6 +174,36 @@ export const NavigationMenuDrawer: React.FC<NavigationMenuDrawerProps> = ({
                     )}
                   </div>
                   <p className="text-[11px] text-slate-400">Optimal for turn-by-turn routing</p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400" />
+            </button>
+
+            {/* Satellite Campus Imagery Mode */}
+            <button
+              onClick={() => {
+                onNavigateHome();
+                if (onToggleMapMode) onToggleMapMode('satellite');
+                onClose();
+              }}
+              className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-left font-medium text-sm transition ${
+                mapMode === 'satellite' ? 'bg-emerald-50/80 text-emerald-900' : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <div className="flex items-center space-x-3">
+                <div className={`p-2 rounded-lg ${mapMode === 'satellite' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-emerald-50 text-emerald-600'}`}>
+                  <Globe className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="flex items-center space-x-1.5">
+                    <span className="text-slate-800 font-semibold">Satellite Campus Map</span>
+                    {mapMode === 'satellite' && (
+                      <span className="px-1.5 py-0.2 text-[9px] font-bold bg-emerald-100 text-emerald-700 rounded-full">
+                        ACTIVE
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-400">Top-down full campus aerial imagery</p>
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-slate-400" />
