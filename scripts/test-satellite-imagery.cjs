@@ -126,7 +126,15 @@ function run() {
   assert.ok(campusMapSrc.includes('addSatelliteImageryLayer'), 'CampusMap configures satellite imagery');
   assert.ok(campusMapSrc.includes('maxTileCacheSize: 512'), 'CampusMap caches progressive tiles efficiently');
   assert.ok(campusMapSrc.includes('minZoom: 13.5') && campusMapSrc.includes('SATELLITE_MAX_CAMERA_ZOOM'), 'CampusMap supports campus overview to sharp satellite ceiling without heavy overzoom blur');
-  assert.ok(campusMapSrc.includes('0.34') && campusMapSrc.includes('0.88'), 'CampusMap clears building rooftop haze in Satellite mode and restores fills in 2D mode');
+  assert.ok(campusMapSrc.includes('0.3') && campusMapSrc.includes('0.88'), 'CampusMap clears building rooftop haze in Satellite mode and restores fills in 2D mode');
+  assert.ok(
+    campusMapSrc.includes("map.setLayoutProperty('campus-buildings-line', 'visibility', showSat ? 'none' : 'visible')"),
+    'CampusMap hides white building outline layer in Satellite mode and restores it in 2D'
+  );
+  assert.ok(
+    campusMapSrc.includes("map.setLayoutProperty('campus-boundary-outline-halo', 'visibility', showSat ? 'none' : 'visible')"),
+    'CampusMap hides white boundary halo border in Satellite mode and restores it in 2D'
+  );
   assert.ok(campusMapSrc.includes('Max native Z19'), 'CampusMap honestly indicates native tile zoom ceiling at Z18+');
   assert.ok(campusMapSrc.includes('satellite-attribution-pill'), 'CampusMap renders Esri attribution & graceful fallback notice');
 

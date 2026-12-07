@@ -373,17 +373,29 @@ export const CampusMap: React.FC<CampusMapProps> = ({
               '#e0e7ff', // Subtle indigo for named facilities
               '#f1f5f9', // Clean slate for unnamed building footprints
             ],
-            'fill-opacity': 0.88,
+            'fill-opacity': isSatelliteRef.current
+              ? [
+                  'case',
+                  ['boolean', ['feature-state', 'selected'], false],
+                  0.3,
+                  ['boolean', ['feature-state', 'hover'], false],
+                  0.18,
+                  0,
+                ]
+              : 0.88,
           },
         });
       }
 
-      // Building Outline Stroke Layer
+      // Building Outline Stroke Layer (hidden in Satellite mode so white footprint borders do not clutter imagery)
       if (!map.getLayer('campus-buildings-line')) {
         map.addLayer({
           id: 'campus-buildings-line',
           type: 'line',
           source: 'campus-osm-buildings',
+          layout: {
+            visibility: isSatelliteRef.current ? 'none' : 'visible',
+          },
           paint: {
             'line-color': [
               'case',
@@ -429,6 +441,9 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
       // Campus Geofencing Perimeter Border (above ground polygons, beneath active route)
       addCampusBoundaryOutlineLayers(map);
+      if (isSatelliteRef.current && map.getLayer('campus-boundary-outline-halo')) {
+        map.setLayoutProperty('campus-boundary-outline-halo', 'visibility', 'none');
+      }
 
       // B2. Alternative Candidate Route Sources & Layers (Google Maps dashed blue underneath active route)
       if (!map.getSource('alternative-routes')) {
@@ -732,6 +747,9 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     if (map.getLayer('campus-boundary-inside-fill')) {
       map.setPaintProperty('campus-boundary-inside-fill', 'fill-opacity', showSat ? 0 : 0.06);
     }
+    if (map.getLayer('campus-boundary-outline-halo')) {
+      map.setLayoutProperty('campus-boundary-outline-halo', 'visibility', showSat ? 'none' : 'visible');
+    }
 
     if (map.getLayer('campus-buildings-fill')) {
       map.setPaintProperty(
@@ -741,37 +759,28 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           ? [
               'case',
               ['boolean', ['feature-state', 'selected'], false],
-              0.34,
+              0.3,
               ['boolean', ['feature-state', 'hover'], false],
-              0.2,
+              0.18,
               0,
             ]
           : 0.88
       );
     }
     if (map.getLayer('campus-buildings-line')) {
-      map.setPaintProperty(
-        'campus-buildings-line',
-        'line-color',
-        showSat
-          ? [
-              'case',
-              ['boolean', ['feature-state', 'selected'], false],
-              '#38bdf8',
-              ['==', ['get', 'hasOsmName'], true],
-              '#bae6fd',
-              '#e2e8f0',
-            ]
-          : [
-              'case',
-              ['boolean', ['feature-state', 'selected'], false],
-              '#1d4ed8',
-              ['==', ['get', 'hasOsmName'], true],
-              '#818cf8',
-              '#94a3b8',
-            ]
-      );
-      map.setPaintProperty('campus-buildings-line', 'line-opacity', showSat ? 0.55 : 1);
+      // Hide white/grey building polygon outlines completely in Satellite mode
+      map.setLayoutProperty('campus-buildings-line', 'visibility', showSat ? 'none' : 'visible');
+      if (!showSat) {
+        map.setPaintProperty('campus-buildings-line', 'line-color', [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          '#1d4ed8',
+          ['==', ['get', 'hasOsmName'], true],
+          '#818cf8',
+          '#94a3b8',
+        ]);
+        map.setPaintProperty('campus-buildings-line', 'line-opacity', 1);
+      }
     }
     if (map.getLayer('campus-buildings-labels')) {
       map.setPaintProperty('campus-buildings-labels', 'text-color', showSat ? '#ffffff' : '#0f172a');
