@@ -258,8 +258,8 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       geofenceLabelsRef.current.forEach((m) => m.remove());
       geofenceLabelsRef.current = createCampusTerritoryLabelMarkers(map);
 
-      // A. OSM Highways Source & Layers
-      const highwaysGeoJson = osmBuildingsService.getHighwaysGeoJson();
+      // A. OSM Highways Source & Layers (using building-safe display geometry)
+      const highwaysGeoJson = osmBuildingsService.getDisplayHighwaysGeoJson();
       if (!map.getSource('campus-osm-highways')) {
         map.addSource('campus-osm-highways', {
           type: 'geojson',

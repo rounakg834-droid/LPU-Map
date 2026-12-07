@@ -382,8 +382,8 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
       geofenceLabelsRef.current.forEach((m) => m.remove());
       geofenceLabelsRef.current = createCampusTerritoryLabelMarkers(map);
 
-      // 1. Crisp OSM Campus Highways & Pedestrian Walkways (vector-rendered over terrain)
-      const highwaysGeoJson = osmBuildingsService.getHighwaysGeoJson();
+      // 1. Crisp OSM Campus Highways & Pedestrian Walkways (building-safe display geometry over terrain)
+      const highwaysGeoJson = osmBuildingsService.getDisplayHighwaysGeoJson();
       if (!map.getSource('campus-osm-highways-3d')) {
         map.addSource('campus-osm-highways-3d', {
           type: 'geojson',

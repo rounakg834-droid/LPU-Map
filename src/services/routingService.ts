@@ -929,7 +929,7 @@ export class RoutingService implements IRoutingService {
         // Calculate traversal cost prioritizing blue pedestrian paths, collision safety & alternative diversity
         let edgeWeight = mode === 'walking' ? this.getWalkingEdgeWeight(edge) : edge.distanceMeters;
         if (edge.buildingCollision?.collides) {
-          edgeWeight += 10000; // Heavily penalize segments crossing building footprints to prefer safe perimeter paths
+          continue; // Strictly avoid edges flagged as crossing building footprints
         }
         if (penalizedEdgeIds && (penalizedEdgeIds.has(edge.id) || penalizedEdgeIds.has(edge.id.replace(/_(fwd|rev)$/, '')))) {
           edgeWeight *= 2.5; // Alternative route penalty

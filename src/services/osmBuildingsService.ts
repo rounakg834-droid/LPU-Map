@@ -2,6 +2,7 @@ import osmBuildingsRaw from '../data/osm_buildings.geojson.json';
 import osmHighwaysRaw from '../data/osm_highways.geojson.json';
 import campusRoadNet from '../data/campusRoadNetwork.json';
 import { CampusLocation } from '../types/location';
+import { getBuildingSafeDisplayHighwaysGeoJson } from '../utils/walkwayBuildingClearance';
 
 export interface OsmBuildingProperties {
   id: string;
@@ -44,6 +45,7 @@ export class OsmBuildingsService {
   private static instance: OsmBuildingsService;
   private buildingsData: OsmBuildingCollection = osmBuildingsRaw as unknown as OsmBuildingCollection;
   private highwaysData: any = osmHighwaysRaw;
+  private displayHighwaysData: any | null = null;
 
   private constructor() {}
 
@@ -60,6 +62,16 @@ export class OsmBuildingsService {
 
   public getHighwaysGeoJson(): any {
     return this.highwaysData;
+  }
+
+  public getDisplayHighwaysGeoJson(): any {
+    if (!this.displayHighwaysData) {
+      this.displayHighwaysData = getBuildingSafeDisplayHighwaysGeoJson(
+        this.highwaysData,
+        this.buildingsData
+      );
+    }
+    return this.displayHighwaysData;
   }
 
   public getStatistics() {
