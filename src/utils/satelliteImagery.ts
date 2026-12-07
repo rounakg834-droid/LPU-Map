@@ -15,12 +15,16 @@ export const ESRI_SATELLITE_SHORT_ATTRIBUTION =
   'Imagery © Esri, Maxar, Earthstar Geographics';
 
 /**
- * Esri World Imagery returns crisp campus tiles up to z=19 (~0.3m/px);
- * z=20 returns "Map data not yet available" placeholders in this region.
- * Clamping source maxzoom to 19 makes MapLibre smoothly overzoom z=19 up to map maxZoom=20
- * without blank or missing-data patches.
+ * Esri World Imagery at LPU Phagwara (`Vivid_Advanced_Jalandhar_IN_24Q1`, WV03, ~0.31m source GSD)
+ * serves real tiles up to z=19 (`tilemapData: 1`); z=20+ returns "Map data not yet available" placeholders.
+ * Because MapLibre uses a 512px screen grid for 256px raster tiles (`tileZoom = cameraZoom + 1`):
+ * - Camera Z = 17.2..18.0 loads native z=19 tiles at <= 1:1 CSS pixel scale (peak sharpness).
+ * - Camera Z = 18.5 caps overzoom at ~1.41x of z=19 so buildings stay sharp without 3x-4x blur.
  */
 export const SATELLITE_SOURCE_MAXZOOM = 19;
+export const SATELLITE_MAX_CAMERA_ZOOM = 18.5;
+export const VECTOR_2D_MAX_CAMERA_ZOOM = 20;
+export const SATELLITE_NATIVE_DETAIL_ZOOM_THRESHOLD = 17.1;
 
 export interface AddSatelliteLayerOptions {
   sourceId: string;
@@ -67,16 +71,18 @@ export function addSatelliteImageryLayer(
       type: 'raster',
       source: sourceId,
       minzoom: 0,
-      maxzoom: 22,
+      maxzoom: 20,
       layout: {
         visibility: visible ? 'visible' : 'none',
       },
       paint: {
         'raster-opacity': opacity,
-        'raster-fade-duration': 220,
+        'raster-fade-duration': 90,
         'raster-resampling': 'linear',
-        'raster-contrast': 0.04,
-        'raster-saturation': 0.06,
+        'raster-contrast': 0.08,
+        'raster-saturation': 0.05,
+        'raster-brightness-min': 0.02,
+        'raster-brightness-max': 0.98,
       },
     };
 

@@ -47,6 +47,7 @@ import {
   addSatelliteImageryLayer,
   isSatelliteTileError,
   ESRI_SATELLITE_SHORT_ATTRIBUTION,
+  SATELLITE_MAX_CAMERA_ZOOM,
 } from '../../utils/satelliteImagery';
 
 const OPENFREEMAP_LIBERTY_STYLE_3D = 'https://tiles.openfreemap.org/styles/liberty';
@@ -239,7 +240,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
   const selectedLocationRef = useRef(selectedLocation);
   selectedLocationRef.current = selectedLocation;
 
-  const initialZoom = selectedLocation ? 17.6 : 16.8;
+  const initialZoom = selectedLocation ? 17.8 : 17.2;
   const [bearing, setBearing] = useState<number>(-20);
   const [pitch, setPitch] = useState<number>(60);
   const [zoom, setZoom] = useState<number>(initialZoom);
@@ -277,12 +278,12 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         container: mapContainerRef.current,
         style: OPENFREEMAP_LIBERTY_STYLE_3D,
         center: initialCenter,
-        zoom: startLoc ? 17.6 : 16.8,
+        zoom: startLoc ? 17.8 : 17.2,
         pitch: 60,
         bearing: -20,
         maxPitch: 80,
         minZoom: 13.5,
-        maxZoom: 20,
+        maxZoom: SATELLITE_MAX_CAMERA_ZOOM,
         maxTileCacheSize: 512,
         maxBounds: [
           [LPU_CAMPUS_BOUNDS.southWest.lng - 0.015, LPU_CAMPUS_BOUNDS.southWest.lat - 0.015],
@@ -372,6 +373,12 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
 
       // 0. Campus Geofencing Boundary Shade & Territory Labels
       addCampusBoundaryShadeLayers(map, '-3d');
+      if (map.getLayer('campus-boundary-inside-fill-3d')) {
+        map.setPaintProperty('campus-boundary-inside-fill-3d', 'fill-opacity', 0);
+      }
+      if (map.getLayer('campus-outside-mask-fill-3d')) {
+        map.setPaintProperty('campus-outside-mask-fill-3d', 'fill-opacity', 0.08);
+      }
       geofenceLabelsRef.current.forEach((m) => m.remove());
       geofenceLabelsRef.current = createCampusTerritoryLabelMarkers(map);
 
@@ -1893,7 +1900,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
           <span className="hidden sm:inline">
             {satelliteError
               ? `3D WebGL • Pitch ${pitch}° • Bearing ${bearing}° • Zoom ${zoom} (Satellite fallback)`
-              : `3D • Pitch ${pitch}° • Z${zoom} • ${ESRI_SATELLITE_SHORT_ATTRIBUTION}`}
+              : `3D • Pitch ${pitch}° • Z${zoom}${zoom >= 18 ? ' (Max native Z19)' : ''} • ${ESRI_SATELLITE_SHORT_ATTRIBUTION}`}
           </span>
         </div>
       )}

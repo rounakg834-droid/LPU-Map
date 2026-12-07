@@ -39,6 +39,9 @@ import {
   addSatelliteImageryLayer,
   isSatelliteTileError,
   ESRI_SATELLITE_SHORT_ATTRIBUTION,
+  SATELLITE_MAX_CAMERA_ZOOM,
+  VECTOR_2D_MAX_CAMERA_ZOOM,
+  SATELLITE_NATIVE_DETAIL_ZOOM_THRESHOLD,
 } from '../../utils/satelliteImagery';
 
 // OpenFreeMap Liberty Vector Style URL
@@ -708,15 +711,26 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
     const showSat = Boolean(isSatellite && !satelliteError);
 
+    map.setMaxZoom(showSat ? SATELLITE_MAX_CAMERA_ZOOM : VECTOR_2D_MAX_CAMERA_ZOOM);
+    if (showSat) {
+      const currZoom = map.getZoom();
+      if (currZoom > SATELLITE_MAX_CAMERA_ZOOM) {
+        map.easeTo({ zoom: SATELLITE_MAX_CAMERA_ZOOM, duration: 250 });
+      } else if (currZoom >= 16.9 && currZoom < SATELLITE_NATIVE_DETAIL_ZOOM_THRESHOLD) {
+        // Nudge past Z17.1 so MapLibre immediately streams native z=19 Esri tiles instead of z=18
+        map.easeTo({ zoom: 17.2, duration: 200 });
+      }
+    }
+
     if (map.getLayer('campus-satellite-layer')) {
       map.setLayoutProperty('campus-satellite-layer', 'visibility', showSat ? 'visible' : 'none');
     }
 
     if (map.getLayer('campus-outside-mask-fill')) {
-      map.setPaintProperty('campus-outside-mask-fill', 'fill-opacity', showSat ? 0.1 : 0.14);
+      map.setPaintProperty('campus-outside-mask-fill', 'fill-opacity', showSat ? 0.08 : 0.14);
     }
     if (map.getLayer('campus-boundary-inside-fill')) {
-      map.setPaintProperty('campus-boundary-inside-fill', 'fill-opacity', showSat ? 0.02 : 0.06);
+      map.setPaintProperty('campus-boundary-inside-fill', 'fill-opacity', showSat ? 0 : 0.06);
     }
 
     if (map.getLayer('campus-buildings-fill')) {
@@ -727,10 +741,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           ? [
               'case',
               ['boolean', ['feature-state', 'selected'], false],
-              0.38,
+              0.34,
               ['boolean', ['feature-state', 'hover'], false],
-              0.24,
-              0.05,
+              0.2,
+              0,
             ]
           : 0.88
       );
@@ -757,7 +771,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
               '#94a3b8',
             ]
       );
-      map.setPaintProperty('campus-buildings-line', 'line-opacity', showSat ? 0.65 : 1);
+      map.setPaintProperty('campus-buildings-line', 'line-opacity', showSat ? 0.55 : 1);
     }
     if (map.getLayer('campus-buildings-labels')) {
       map.setPaintProperty('campus-buildings-labels', 'text-color', showSat ? '#ffffff' : '#0f172a');
@@ -768,10 +782,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       );
     }
     if (map.getLayer('campus-highways-roads-casing')) {
-      map.setPaintProperty('campus-highways-roads-casing', 'line-opacity', showSat ? 0.36 : 0.55);
+      map.setPaintProperty('campus-highways-roads-casing', 'line-opacity', showSat ? 0.25 : 0.55);
     }
     if (map.getLayer('campus-highways-roads')) {
-      map.setPaintProperty('campus-highways-roads', 'line-opacity', showSat ? 0.52 : 0.95);
+      map.setPaintProperty('campus-highways-roads', 'line-opacity', showSat ? 0.42 : 0.95);
     }
     if (map.getLayer('campus-highways-walkways')) {
       map.setPaintProperty('campus-highways-walkways', 'line-color', showSat ? '#38bdf8' : '#0284c7');
@@ -1738,7 +1752,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           <span>
             {satelliteError
               ? 'Satellite temporarily unavailable — showing campus map'
-              : `${ESRI_SATELLITE_SHORT_ATTRIBUTION} • Z${zoom}`}
+              : `${ESRI_SATELLITE_SHORT_ATTRIBUTION} • Z${zoom}${zoom >= 18 ? ' (Max native Z19)' : ''}`}
           </span>
         </div>
       )}

@@ -97,7 +97,8 @@ function run() {
   assert.equal(layers.length, 2);
   assert.equal(layers[0].id, 'campus-satellite-layer', 'Satellite layer must sit beneath campus boundaries/roads/buildings');
   assert.equal(layers[0].layout.visibility, 'none');
-  assert.equal(layers[0].paint['raster-fade-duration'], 220);
+  assert.equal(layers[0].paint['raster-fade-duration'], 90);
+  assert.equal(layers[0].paint['raster-resampling'], 'linear');
 
   // 3. Satellite error classifier
   assert.equal(isSatelliteTileError({ sourceId: 'campus-satellite' }, 'campus-satellite'), true);
@@ -124,13 +125,15 @@ function run() {
   const campusMapSrc = fs.readFileSync(path.join(ROOT, 'src/components/map/CampusMap.tsx'), 'utf8');
   assert.ok(campusMapSrc.includes('addSatelliteImageryLayer'), 'CampusMap configures satellite imagery');
   assert.ok(campusMapSrc.includes('maxTileCacheSize: 512'), 'CampusMap caches progressive tiles efficiently');
-  assert.ok(campusMapSrc.includes('minZoom: 13.5') && campusMapSrc.includes('maxZoom: 20'), 'CampusMap supports campus overview to building-level zoom');
-  assert.ok(campusMapSrc.includes('0.05') && campusMapSrc.includes('0.88'), 'CampusMap reveals satellite rooftops in Satellite mode and restores fills in 2D mode');
+  assert.ok(campusMapSrc.includes('minZoom: 13.5') && campusMapSrc.includes('SATELLITE_MAX_CAMERA_ZOOM'), 'CampusMap supports campus overview to sharp satellite ceiling without heavy overzoom blur');
+  assert.ok(campusMapSrc.includes('0.34') && campusMapSrc.includes('0.88'), 'CampusMap clears building rooftop haze in Satellite mode and restores fills in 2D mode');
+  assert.ok(campusMapSrc.includes('Max native Z19'), 'CampusMap honestly indicates native tile zoom ceiling at Z18+');
   assert.ok(campusMapSrc.includes('satellite-attribution-pill'), 'CampusMap renders Esri attribution & graceful fallback notice');
 
   const campus3dSrc = fs.readFileSync(path.join(ROOT, 'src/components/map/Campus3DMap.tsx'), 'utf8');
   assert.ok(campus3dSrc.includes("'campus-satellite-3d'") && campus3dSrc.includes("'campus-satellite-layer-3d'"), 'Campus3DMap adds satellite imagery as ground layer');
   assert.ok(campus3dSrc.includes('maxTileCacheSize: 512'), 'Campus3DMap caches progressive tiles efficiently');
+  assert.ok(campus3dSrc.includes('maxZoom: SATELLITE_MAX_CAMERA_ZOOM'), 'Campus3DMap prevents 3x-4x satellite overzoom stretching');
   assert.ok(campus3dSrc.includes('buildClean3DFootprintsGeoJson'), 'Campus3DMap preserves manually created 3D geometry');
   assert.ok(campus3dSrc.includes('campus-3d-hud') && campus3dSrc.includes('ESRI_SATELLITE_SHORT_ATTRIBUTION'), 'Campus3DMap shows attribution & fallback state');
 
