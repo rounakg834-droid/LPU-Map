@@ -13,6 +13,7 @@ interface SearchBarProps {
   savedCount: number;
   selectedCategory: LocationCategory | 'all';
   onSelectCategory: (cat: LocationCategory | 'all') => void;
+  onClearSelection?: () => void;
 }
 
 export const SearchBar: React.FC<SearchBarProps> = ({
@@ -22,6 +23,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   savedCount,
   selectedCategory,
   onSelectCategory,
+  onClearSelection,
 }) => {
   const [query, setQuery] = useState<string>('');
   const [isFocused, setIsFocused] = useState<boolean>(false);
@@ -56,6 +58,8 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
   const handleClear = () => {
     setQuery('');
+    setIsFocused(false);
+    onClearSelection?.();
     inputRef.current?.focus();
   };
 

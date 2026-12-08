@@ -25,6 +25,8 @@ interface DirectionsPreviewCardProps {
   routeOptions?: RoutePlan[];
   selectedRouteIndex?: number;
   onSelectRouteOption?: (index: number) => void;
+  showRouteAlternatives?: boolean;
+  onToggleRouteAlternatives?: (open: boolean) => void;
   isLoading: boolean;
   searchPhase?: 'idle' | 'searching' | 'fallback';
   selectedMode: NavigationMode;
@@ -42,6 +44,8 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
   routeOptions = [],
   selectedRouteIndex = 0,
   onSelectRouteOption,
+  showRouteAlternatives,
+  onToggleRouteAlternatives,
   isLoading,
   searchPhase = 'searching',
   selectedMode,
@@ -52,17 +56,36 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
   onRetryRoute,
 }) => {
   const [sheetState, setSheetState] = useState<PreviewSheetState>('collapsed');
+  const [internalShowRoutes, setInternalShowRoutes] = useState<boolean>(false);
   const [showSteps, setShowSteps] = useState(false);
   const [showJunctions, setShowJunctions] = useState(false);
   const dragStartYRef = useRef<number | null>(null);
   const dragHandledRef = useRef<boolean>(false);
 
+  const isRouteSelectionOpen =
+    typeof showRouteAlternatives === 'boolean' ? showRouteAlternatives : internalShowRoutes;
+
+  const setRouteSelectionOpen = (open: boolean) => {
+    if (typeof showRouteAlternatives !== 'boolean') {
+      setInternalShowRoutes(open);
+    }
+    onToggleRouteAlternatives?.(open);
+  };
+
   // Reset mobile bottom sheet to compact collapsed state when destination changes
   useEffect(() => {
     setSheetState('collapsed');
+    setInternalShowRoutes(false);
     setShowSteps(false);
     setShowJunctions(false);
   }, [destination.id]);
+
+  // Collapse mobile sheet smoothly when route selection is explicitly closed after picking a route
+  useEffect(() => {
+    if (showRouteAlternatives === false && !showSteps && sheetState === 'half') {
+      setSheetState('collapsed');
+    }
+  }, [showRouteAlternatives, showSteps, sheetState]);
 
   const searchingLabel =
     searchPhase === 'fallback' ? 'Trying another valid route...' : 'Finding best route...';
@@ -129,10 +152,18 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
     const deltaY = e.clientY - dragStartYRef.current;
     if (deltaY <= -34) {
       dragHandledRef.current = true;
-      setSheetState((prev) => (prev === 'collapsed' ? 'half' : 'expanded'));
+      const next: PreviewSheetState = sheetState === 'collapsed' ? 'half' : 'expanded';
+      setSheetState(next);
+      if (availableOptions.length > 1) {
+        setRouteSelectionOpen(true);
+      }
     } else if (deltaY >= 34) {
       dragHandledRef.current = true;
-      setSheetState((prev) => (prev === 'expanded' ? 'half' : 'collapsed'));
+      const next: PreviewSheetState = sheetState === 'expanded' ? 'half' : 'collapsed';
+      setSheetState(next);
+      if (next === 'collapsed') {
+        setRouteSelectionOpen(false);
+      }
     }
   };
 
@@ -145,9 +176,14 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
       dragHandledRef.current = false;
       return;
     }
-    setSheetState((prev) =>
-      prev === 'collapsed' ? 'half' : prev === 'half' ? 'expanded' : 'collapsed'
-    );
+    const next: PreviewSheetState =
+      sheetState === 'collapsed' ? 'half' : sheetState === 'half' ? 'expanded' : 'collapsed';
+    setSheetState(next);
+    if (next !== 'collapsed' && availableOptions.length > 1) {
+      setRouteSelectionOpen(true);
+    } else if (next === 'collapsed') {
+      setRouteSelectionOpen(false);
+    }
   };
 
   const sheetMaxHeightClass =
@@ -273,16 +309,23 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
                   <button
                     type="button"
                     data-testid="toggle-sheet-routes"
-                    onClick={() =>
-                      setSheetState((prev) => (prev === 'collapsed' ? 'half' : 'collapsed'))
-                    }
-                    className="sm:hidden inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 active:scale-95 transition"
+                    aria-expanded={isRouteSelectionOpen}
+                    onClick={() => {
+                      const nextOpen = !isRouteSelectionOpen;
+                      setRouteSelectionOpen(nextOpen);
+                      setSheetState(nextOpen ? 'half' : 'collapsed');
+                    }}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-semibold active:scale-95 transition ${
+                      isRouteSelectionOpen
+                        ? 'bg-[#1A73E8] text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700'
+                    }`}
                   >
                     <span>{availableOptions.length} routes</span>
-                    {sheetState === 'collapsed' ? (
-                      <ChevronUp className="w-3 h-3" />
-                    ) : (
+                    {isRouteSelectionOpen ? (
                       <ChevronDown className="w-3 h-3" />
+                    ) : (
+                      <ChevronUp className="w-3 h-3" />
                     )}
                   </button>
                 ) : (
@@ -321,8 +364,8 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
                 </div>
               )}
 
-              {/* Compact Route Alternative Cards */}
-              {availableOptions.length > 1 && (
+              {/* Compact Route Alternative Cards (Visible only when user explicitly opens route selection) */}
+              {availableOptions.length > 1 && isRouteSelectionOpen && (
                 <div className="space-y-1.5" data-testid="route-options-panel">
                   <div className="space-y-1.5">
                     {routeOptions.map((opt, idx) => {
@@ -341,7 +384,11 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
                           key={opt.id || idx}
                           type="button"
                           data-testid={`route-option-card-${idx}`}
-                          onClick={() => onSelectRouteOption?.(idx)}
+                          onClick={() => {
+                            onSelectRouteOption?.(idx);
+                            setRouteSelectionOpen(false);
+                            setSheetState('collapsed');
+                          }}
                           className={`w-full text-left px-3 py-2 rounded-xl border transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
                             isSelected
                               ? 'border-[#1A73E8] bg-blue-50/70 dark:bg-blue-950/35'

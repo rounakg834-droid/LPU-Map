@@ -41,6 +41,7 @@ import { roadClosureService } from './services/roadClosureService';
 import { offlineService } from './services/offlineService';
 import { locationCorrectionService } from './services/locationCorrectionService';
 import { CampusGeofenceTracker, GeofenceEvaluation } from './services/geofenceService';
+import { deriveDestinationFocusState } from './utils/destinationFocusMode';
 import { isWebGLSupported } from './utils/webglSupport';
 import { isFirebaseConfigured } from './config/firebase';
 import { PublicCampusEvent } from './types/events';
@@ -67,6 +68,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   const [activeRoute, setActiveRoute] = useState<RoutePlan | null>(null);
   const [routeOptions, setRouteOptions] = useState<RoutePlan[]>([]);
   const [selectedRouteIndex, setSelectedRouteIndex] = useState<number>(0);
+  const [showRouteAlternatives, setShowRouteAlternatives] = useState<boolean>(false);
   const preferredCorridorRef = useRef<{
     destinationId: string;
     corridorLabel?: string;
@@ -385,7 +387,9 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         setIsPreviewing(false);
         setPreviewDestination(null);
         setActiveRoute(null);
+        setRouteOptions([]);
       }
+      setShowRouteAlternatives(false);
       setSelectedLocation(loc);
       setSelectedEvent(null);
       setIsFollowing(false);
@@ -469,6 +473,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       if (!next || next.status !== 'available' || next.pathCoordinates.length < 2) return;
       setSelectedRouteIndex(index);
       setActiveRoute(next);
+      setShowRouteAlternatives(false);
       preferredCorridorRef.current = {
         destinationId: next.destination.id,
         corridorLabel: next.corridorLabel,
@@ -599,6 +604,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       };
       setRouteOptions([plan]);
       setSelectedRouteIndex(0);
+      setShowRouteAlternatives(false);
       setActiveRoute(plan);
       setCurrentInstructionIndex(0);
       setIsJourneyStepsExpanded(typeof window !== 'undefined' ? window.innerWidth >= 640 : true);
@@ -647,6 +653,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     setActiveRoute(null);
     setRouteOptions([]);
     setSelectedRouteIndex(0);
+    setShowRouteAlternatives(false);
     preferredCorridorRef.current = null;
     setIsStepsModalOpen(false);
     setIsJourneyStepsExpanded(typeof window !== 'undefined' ? window.innerWidth >= 640 : true);
@@ -669,6 +676,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       setSelectedEvent(null);
       setPreviewDestination(dest);
       setIsPreviewing(true);
+      setShowRouteAlternatives(false);
       setIsNavigating(false);
 
       // Clear old preview route only when switching to a different destination/mode
@@ -698,6 +706,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   const handlePreviewModeChange = useCallback(
     async (newMode: NavigationMode) => {
       setSelectedNavMode(newMode);
+      setShowRouteAlternatives(false);
       if (!previewDestination) return;
 
       // Clear old preview route options when switching mode
@@ -743,9 +752,11 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     setActiveRoute(null);
     setRouteOptions([]);
     setSelectedRouteIndex(0);
+    setShowRouteAlternatives(false);
     preferredCorridorRef.current = null;
     setIsPreviewLoading(false);
     setRouteSearchPhase('idle');
+    setShowRouteAlternatives(false);
   }, []);
 
   // Pause / Resume Navigation
@@ -1288,6 +1299,29 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     [userCoords, activeRoutingEngine, startTracking, handleStartNavigation, showToast]
   );
 
+  // Centralized Destination Focus Mode (activates when destination or route is selected; restores on clear/exit)
+  const destinationFocus = useMemo(
+    () =>
+      deriveDestinationFocusState({
+        selectedLocation,
+        previewDestination,
+        activeRoute,
+        isPreviewing,
+        isNavigating,
+        showRouteAlternatives,
+        routeOptionsCount: routeOptions.length,
+      }),
+    [
+      selectedLocation,
+      previewDestination,
+      activeRoute,
+      isPreviewing,
+      isNavigating,
+      showRouteAlternatives,
+      routeOptions.length,
+    ]
+  );
+
   return (
     <div className="relative w-full h-full h-screen-dvh overflow-hidden bg-slate-100 flex flex-col">
       {/* 2D Leaflet/MapLibre Campus Map OR 3D MapLibre WebGL Campus Map */}
@@ -1295,6 +1329,9 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         <Campus3DMap
           locations={displayedLocations}
           selectedLocation={selectedLocation}
+          focusedDestination={destinationFocus.destination}
+          isDestinationFocused={destinationFocus.isActive}
+          showAlternativeRoutes={destinationFocus.showAlternativeRoutes}
           onSelectLocation={handleSelectLocation}
           userPosition={position}
           heading={heading}
@@ -1337,6 +1374,9 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         <CampusMap
           locations={displayedLocations}
           selectedLocation={selectedLocation}
+          focusedDestination={destinationFocus.destination}
+          isDestinationFocused={destinationFocus.isActive}
+          showAlternativeRoutes={destinationFocus.showAlternativeRoutes}
           onSelectLocation={handleSelectLocation}
           userPosition={position}
           isFollowing={isFollowing}
@@ -1460,6 +1500,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       {!isNavigating && !isPreviewing && (
         <SearchBar
           onSelectLocation={handleSelectLocation}
+          onClearSelection={() => setSelectedLocation(null)}
           onOpenSavedModal={() => setIsSavedModalOpen(true)}
           onOpenMenu={() => setIsNavMenuOpen(true)}
           savedCount={savedIds.length}
@@ -1490,6 +1531,8 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           routeOptions={routeOptions}
           selectedRouteIndex={selectedRouteIndex}
           onSelectRouteOption={handleSelectRouteOption}
+          showRouteAlternatives={showRouteAlternatives}
+          onToggleRouteAlternatives={setShowRouteAlternatives}
           isLoading={isPreviewLoading}
           searchPhase={routeSearchPhase}
           selectedMode={selectedNavMode}

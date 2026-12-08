@@ -43,6 +43,7 @@ import {
   addCampusBoundaryOutlineLayers,
   createCampusTerritoryLabelMarkers,
 } from '../../utils/campusBoundaryMapLayers';
+import { setMapLayerVisibilitySafe } from '../../utils/destinationFocusMode';
 import { createRoboPark3DLayer, ROBO_PARK_3D_LAYER_ID } from '../../utils/roboPark3DLayer';
 import {
   addSatelliteImageryLayer,
@@ -145,6 +146,9 @@ function getRoboLabelOffsetY(zoom: number, pitch: number): number {
 interface Campus3DMapProps {
   locations: CampusLocation[];
   selectedLocation: CampusLocation | null;
+  focusedDestination?: CampusLocation | null;
+  isDestinationFocused?: boolean;
+  showAlternativeRoutes?: boolean;
   onSelectLocation: (loc: CampusLocation) => void;
   userPosition: GeoPosition | null;
   heading: number | null;
@@ -182,6 +186,9 @@ interface Campus3DMapProps {
 export const Campus3DMap: React.FC<Campus3DMapProps> = ({
   locations,
   selectedLocation,
+  focusedDestination = null,
+  isDestinationFocused,
+  showAlternativeRoutes = false,
   onSelectLocation,
   userPosition,
   heading,
@@ -240,6 +247,12 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
   onSetIsFollowingRef.current = onSetIsFollowing;
   const selectedLocationRef = useRef(selectedLocation);
   selectedLocationRef.current = selectedLocation;
+
+  const activeFocusDestination =
+    focusedDestination ??
+    selectedLocation ??
+    (isPreviewing || isNavigating ? activeRoute?.destination ?? null : null);
+  const isFocusActive = Boolean(isDestinationFocused ?? activeFocusDestination);
 
   const initialZoom = selectedLocation ? 17.8 : 17.2;
   const [bearing, setBearing] = useState<number>(-20);
@@ -930,7 +943,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     };
   }, []);
 
-  // 2. Render Floating 3D Building Labels (Strictly Manually Added Custom Buildings Only)
+    // 2. Render Floating 3D Building Labels (Strictly Manually Added Custom Buildings Only)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || styleVersion === 0) return;
@@ -945,14 +958,28 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     );
 
     const visibleLocations = manualLocations.filter((loc) => {
+      if (isFocusActive && activeFocusDestination) {
+        return loc.id === activeFocusDestination.id;
+      }
       if (selectedLocation?.id === loc.id) return true;
       if (activeRoute?.destination?.id === loc.id) return true;
       if (selectedCategory !== 'all') return loc.category === selectedCategory;
       return true;
     });
 
+    if (
+      isFocusActive &&
+      activeFocusDestination &&
+      activeFocusDestination.coordinates &&
+      activeFocusDestination.id !== 'block-26' &&
+      activeFocusDestination.id !== 'block-27' &&
+      !visibleLocations.some((loc) => loc.id === activeFocusDestination.id)
+    ) {
+      visibleLocations.push(activeFocusDestination);
+    }
+
     visibleLocations.forEach((loc) => {
-      const isSelected = selectedLocation?.id === loc.id;
+      const isSelected = activeFocusDestination?.id === loc.id;
       const isRoboPark = loc.id === 'robo-park';
       const markerCoords: [number, number] = [loc.coordinates!.lng, loc.coordinates!.lat];
       const displayName = loc.shortName || loc.name;
@@ -1067,7 +1094,21 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
 
       entranceMarkersRef.current.push(marker);
     });
-  }, [selectedCategory, locations, selectedLocation, activeRoute?.destination?.id, zoomTier, styleVersion]);
+  }, [selectedCategory, locations, selectedLocation, activeRoute?.destination?.id, activeFocusDestination, isFocusActive, zoomTier, styleVersion]);
+
+  // 2c. Synchronize centralized Destination Focus Mode layers & boundary annotations in 3D
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || styleVersion === 0) return;
+
+    setMapLayerVisibilitySafe(map, 'campus-highways-walkways-3d', !isFocusActive);
+    setMapLayerVisibilitySafe(map, 'campus-boundary-outline-halo-3d', !isFocusActive);
+    setMapLayerVisibilitySafe(map, 'campus-boundary-outline-3d', !isFocusActive);
+
+    geofenceLabelsRef.current.forEach((m) => {
+      m.getElement().style.display = isFocusActive ? 'none' : '';
+    });
+  }, [styleVersion, isFocusActive]);
 
   // 2c. Keep Robo Park LPU pill positioned cleanly above 3D antenna tips on zoom/pitch changes without rebuilding DOM markers
   useEffect(() => {
@@ -1171,7 +1212,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
 
     if (altSource) {
       const altFeatures =
-        !isNavigating && routeOptions.length > 1
+        Boolean(showAlternativeRoutes) && !isNavigating && routeOptions.length > 1
           ? routeOptions
               .map((opt, idx) => ({ opt, idx }))
               .filter(
@@ -1329,7 +1370,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     } else if (isNavigating) {
       lastFittedPreviewKeyRef.current = null;
     }
-  }, [activeRoute, routeOptions, selectedRouteIndex, traveledCoords, remainingCoords, isNavigating, styleVersion, prefersReducedMotion, upcomingTurn]);
+  }, [activeRoute, routeOptions, selectedRouteIndex, showAlternativeRoutes, traveledCoords, remainingCoords, isNavigating, styleVersion, prefersReducedMotion, upcomingTurn]);
 
   // 5. Google Maps Navigation Directional Arrow / Chevron Marker
   useEffect(() => {
@@ -1565,6 +1606,8 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
     eventMarkersRef.current.forEach((m) => m.remove());
     eventMarkersRef.current = [];
 
+    if (isFocusActive && !selectedEvent) return;
+
     events.forEach((ev) => {
       const el = document.createElement('div');
       el.className = 'group cursor-pointer select-none';
@@ -1591,7 +1634,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
 
       eventMarkersRef.current.push(marker);
     });
-  }, [events, onSelectEvent, styleVersion, prefersReducedMotion]);
+  }, [events, selectedEvent, isFocusActive, onSelectEvent, styleVersion, prefersReducedMotion]);
 
   // 9. Focus Camera on Selected Event in 3D
   useEffect(() => {

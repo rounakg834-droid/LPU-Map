@@ -35,6 +35,7 @@ import {
   addCampusBoundaryOutlineLayers,
   createCampusTerritoryLabelMarkers,
 } from '../../utils/campusBoundaryMapLayers';
+import { setMapLayerVisibilitySafe } from '../../utils/destinationFocusMode';
 import { createTurnHighlightElement } from '../../utils/turnHighlightMarker';
 import {
   addSatelliteImageryLayer,
@@ -77,6 +78,9 @@ const FALLBACK_STYLE: maplibregl.StyleSpecification = {
 export interface CampusMapProps {
   locations: CampusLocation[];
   selectedLocation: CampusLocation | null;
+  focusedDestination?: CampusLocation | null;
+  isDestinationFocused?: boolean;
+  showAlternativeRoutes?: boolean;
   onSelectLocation: (loc: CampusLocation) => void;
   userPosition: GeoPosition | null;
   isFollowing: boolean;
@@ -116,6 +120,9 @@ export interface CampusMapProps {
 export const CampusMap: React.FC<CampusMapProps> = ({
   locations,
   selectedLocation,
+  focusedDestination = null,
+  isDestinationFocused,
+  showAlternativeRoutes = false,
   onSelectLocation,
   userPosition,
   isFollowing,
@@ -154,6 +161,14 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   const [satelliteError, setSatelliteError] = useState<boolean>(false);
   const isSatelliteRef = useRef<boolean>(isSatellite);
   isSatelliteRef.current = isSatellite;
+
+  const activeFocusDestination =
+    focusedDestination ??
+    selectedLocation ??
+    (isPreviewing || isNavigating ? activeRoute?.destination ?? null : null);
+  const isFocusActive = Boolean(isDestinationFocused ?? activeFocusDestination);
+  const isFocusActiveRef = useRef<boolean>(isFocusActive);
+  isFocusActiveRef.current = isFocusActive;
 
   const userMarkerRef = useRef<Marker | null>(null);
   const userMarkerElementRef = useRef<HTMLDivElement | null>(null);
@@ -754,11 +769,19 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       map.setPaintProperty('campus-outside-mask-fill', 'fill-opacity', showSat ? 0.08 : 0.14);
     }
     if (map.getLayer('campus-boundary-inside-fill')) {
-      map.setPaintProperty('campus-boundary-inside-fill', 'fill-opacity', showSat ? 0 : 0.06);
+      map.setPaintProperty(
+        'campus-boundary-inside-fill',
+        'fill-opacity',
+        showSat || isFocusActive ? 0 : 0.06
+      );
     }
     if (map.getLayer('campus-boundary-outline-halo')) {
       map.setLayoutProperty('campus-boundary-outline-halo', 'visibility', showSat ? 'none' : 'visible');
+      if (isFocusActive) {
+        map.setLayoutProperty('campus-boundary-outline-halo', 'visibility', 'none');
+      }
     }
+    setMapLayerVisibilitySafe(map, 'campus-boundary-outline', !isFocusActive);
 
     if (map.getLayer('campus-buildings-fill')) {
       map.setPaintProperty(
@@ -791,6 +814,8 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         map.setPaintProperty('campus-buildings-line', 'line-opacity', 1);
       }
     }
+    // Centralized Focus Mode: hide unrelated building labels & blue dotted footpaths cleanly; restore in normal mode
+    setMapLayerVisibilitySafe(map, 'campus-buildings-labels', !isFocusActive);
     if (map.getLayer('campus-buildings-labels')) {
       map.setPaintProperty('campus-buildings-labels', 'text-color', showSat ? '#ffffff' : '#0f172a');
       map.setPaintProperty(
@@ -805,11 +830,26 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     if (map.getLayer('campus-highways-roads')) {
       map.setPaintProperty('campus-highways-roads', 'line-opacity', showSat ? 0.42 : 0.95);
     }
+    setMapLayerVisibilitySafe(map, 'campus-highways-walkways', !isFocusActive);
     if (map.getLayer('campus-highways-walkways')) {
       map.setPaintProperty('campus-highways-walkways', 'line-color', showSat ? '#38bdf8' : '#0284c7');
       map.setPaintProperty('campus-highways-walkways', 'line-opacity', showSat ? 0.88 : 0.72);
     }
-  }, [isSatellite, styleVersion, satelliteError]);
+
+    // Hide unrelated campus boundary territory pills in Focus Mode; restore in Normal Mode
+    geofenceLabelsRef.current.forEach((m) => {
+      m.getElement().style.display = isFocusActive ? 'none' : '';
+    });
+
+    // Clear building highlight state when exiting Focus Mode
+    if (!isFocusActive && selectedFeatureIdRef.current && map.getSource('campus-osm-buildings')) {
+      map.setFeatureState(
+        { source: 'campus-osm-buildings', id: selectedFeatureIdRef.current },
+        { selected: false }
+      );
+      selectedFeatureIdRef.current = null;
+    }
+  }, [isSatellite, styleVersion, satelliteError, isFocusActive]);
 
   // 2. Render Verified Candidate Location Markers (Main Gate, Mittal Auditorium, Uni Health Center, UniMall)
   useEffect(() => {
@@ -870,13 +910,35 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       }
     }
 
-    candidatesToDisplay.forEach((loc) => {
+    if (
+      activeFocusDestination &&
+      activeFocusDestination.coordinates &&
+      activeFocusDestination.id !== 'block-26' &&
+      activeFocusDestination.id !== 'block-27' &&
+      !candidatesToDisplay.some((c) => c.id === activeFocusDestination.id)
+    ) {
+      if (activeFocusDestination.id !== 'building-41' || activeFocusDestination.isEntranceConfirmed) {
+        candidatesToDisplay.push(activeFocusDestination);
+      }
+    }
+
+    const visibleCandidates =
+      isFocusActive && activeFocusDestination
+        ? candidatesToDisplay.filter((loc) => loc.id === activeFocusDestination.id)
+        : candidatesToDisplay;
+
+    visibleCandidates.forEach((loc) => {
       if (!loc.coordinates) return;
-      if (selectedCategory !== 'all' && loc.category !== selectedCategory && selectedLocation?.id !== loc.id) {
+      if (
+        !isFocusActive &&
+        selectedCategory !== 'all' &&
+        loc.category !== selectedCategory &&
+        activeFocusDestination?.id !== loc.id
+      ) {
         return;
       }
 
-      const isSelected = selectedLocation?.id === loc.id;
+      const isSelected = activeFocusDestination?.id === loc.id;
       const el = document.createElement('div');
       // Keep root MapLibre marker element free of transform/transition/relative so geographic translate() is never overridden
       el.className = 'group pointer-events-auto cursor-pointer select-none';
@@ -972,7 +1034,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       candidateMarkersRef.current.forEach((m) => m.remove());
       candidateMarkersRef.current = [];
     };
-  }, [locations, selectedLocation, selectedCategory]);
+  }, [locations, selectedLocation, activeFocusDestination, isFocusActive, selectedCategory]);
 
   // 3. User GPS Location Marker (Normal dot when idle; Google Maps directional arrow during active navigation)
   useEffect(() => {
@@ -1228,7 +1290,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
       if (altSource) {
         const altFeatures =
-          isPreviewing && !isNavigating && routeOptions.length > 1
+          Boolean(showAlternativeRoutes) && isPreviewing && !isNavigating && routeOptions.length > 1
             ? routeOptions
                 .map((opt, idx) => ({ opt, idx }))
                 .filter(
@@ -1429,7 +1491,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         });
       }
     }
-  }, [activeRoute, routeOptions, selectedRouteIndex, isNavigating, isPreviewing, isFollowing, upcomingTurn]);
+  }, [activeRoute, routeOptions, selectedRouteIndex, showAlternativeRoutes, isNavigating, isPreviewing, isFollowing, upcomingTurn]);
 
   // 5. Live Campus Events Markers
   useEffect(() => {
@@ -1439,7 +1501,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     eventMarkersRef.current.forEach((m) => m.remove());
     eventMarkersRef.current = [];
 
-    if (!showEvents || events.length === 0) return;
+    if (!showEvents || events.length === 0 || (isFocusActive && !selectedEvent)) return;
 
     events.forEach((ev) => {
       if (!ev.coordinates) return;
@@ -1474,7 +1536,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       eventMarkersRef.current.forEach((m) => m.remove());
       eventMarkersRef.current = [];
     };
-  }, [events, selectedEvent, showEvents]);
+  }, [events, selectedEvent, showEvents, isFocusActive]);
 
   // 6. Live Friend / One-Time Pin Marker
   useEffect(() => {
