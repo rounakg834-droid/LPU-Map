@@ -56,14 +56,20 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
   onRetryRoute,
 }) => {
   const [sheetState, setSheetState] = useState<PreviewSheetState>('collapsed');
-  const [internalShowRoutes, setInternalShowRoutes] = useState<boolean>(false);
+  const [internalShowRoutes, setInternalShowRoutes] = useState<boolean>(true);
   const [showSteps, setShowSteps] = useState(false);
   const [showJunctions, setShowJunctions] = useState(false);
   const dragStartYRef = useRef<number | null>(null);
   const dragHandledRef = useRef<boolean>(false);
+  const lastOptionsSigRef = useRef<string>('');
+
+  const availableOptions = routeOptions.filter(
+    (opt) => opt.status === 'available' && opt.pathCoordinates.length >= 2
+  );
 
   const isRouteSelectionOpen =
-    typeof showRouteAlternatives === 'boolean' ? showRouteAlternatives : internalShowRoutes;
+    availableOptions.length > 1 &&
+    (typeof showRouteAlternatives === 'boolean' ? showRouteAlternatives : internalShowRoutes);
 
   const setRouteSelectionOpen = (open: boolean) => {
     if (typeof showRouteAlternatives !== 'boolean') {
@@ -72,20 +78,22 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
     onToggleRouteAlternatives?.(open);
   };
 
-  // Reset mobile bottom sheet to compact collapsed state when destination changes
+  // Automatically reveal genuinely available route alternatives without hiding behind a toggle
   useEffect(() => {
-    setSheetState('collapsed');
-    setInternalShowRoutes(false);
+    const sig = `${destination.id}:${selectedMode}:${availableOptions.length}`;
+    if (lastOptionsSigRef.current === sig) return;
+    lastOptionsSigRef.current = sig;
+
+    if (availableOptions.length > 1) {
+      setSheetState('half');
+      setRouteSelectionOpen(true);
+    } else {
+      setSheetState('collapsed');
+      setRouteSelectionOpen(false);
+    }
     setShowSteps(false);
     setShowJunctions(false);
-  }, [destination.id]);
-
-  // Collapse mobile sheet smoothly when route selection is explicitly closed after picking a route
-  useEffect(() => {
-    if (showRouteAlternatives === false && !showSteps && sheetState === 'half') {
-      setSheetState('collapsed');
-    }
-  }, [showRouteAlternatives, showSteps, sheetState]);
+  }, [destination.id, selectedMode, availableOptions.length]);
 
   const searchingLabel =
     searchPhase === 'fallback' ? 'Trying another valid route...' : 'Finding best route...';
@@ -124,10 +132,6 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
         minute: '2-digit',
       })
     : '';
-
-  const availableOptions = routeOptions.filter(
-    (opt) => opt.status === 'available' && opt.pathCoordinates.length >= 2
-  );
 
   // Show Junction Choices only when approaching a fork with multiple valid alternatives
   const relevantJunctions =
@@ -190,8 +194,8 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
     sheetState === 'collapsed'
       ? 'max-h-[268px] sm:max-h-[78vh]'
       : sheetState === 'half'
-      ? 'max-h-[52dvh] sm:max-h-[78vh]'
-      : 'max-h-[80dvh] sm:max-h-[82vh]';
+      ? 'max-h-[58dvh] sm:max-h-[80vh]'
+      : 'max-h-[82dvh] sm:max-h-[84vh]';
 
   const hasRecommendedFlag = availableOptions.some((o) => o.isRecommended);
 
@@ -329,24 +333,21 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
                     )}
                   </button>
                 ) : (
-                  routePlan.instructions &&
-                  routePlan.instructions.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSheetState((prev) => (prev === 'expanded' ? 'collapsed' : 'expanded'));
-                        setShowSteps(true);
-                      }}
-                      className="sm:hidden inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 active:scale-95 transition"
-                    >
-                      <span>Steps</span>
-                      {sheetState === 'expanded' ? (
-                        <ChevronDown className="w-3 h-3" />
-                      ) : (
-                        <ChevronUp className="w-3 h-3" />
-                      )}
-                    </button>
-                  )
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSheetState((prev) => (prev === 'expanded' ? 'collapsed' : 'expanded'));
+                      setShowSteps(true);
+                    }}
+                    className="sm:hidden inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 active:scale-95 transition"
+                  >
+                    <span>1 route · Steps</span>
+                    {sheetState === 'expanded' ? (
+                      <ChevronDown className="w-3 h-3" />
+                    ) : (
+                      <ChevronUp className="w-3 h-3" />
+                    )}
+                  </button>
                 )}
               </div>
             </div>
@@ -386,8 +387,6 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
                           data-testid={`route-option-card-${idx}`}
                           onClick={() => {
                             onSelectRouteOption?.(idx);
-                            setRouteSelectionOpen(false);
-                            setSheetState('collapsed');
                           }}
                           className={`w-full text-left px-3 py-2 rounded-xl border transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
                             isSelected

@@ -68,7 +68,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   const [activeRoute, setActiveRoute] = useState<RoutePlan | null>(null);
   const [routeOptions, setRouteOptions] = useState<RoutePlan[]>([]);
   const [selectedRouteIndex, setSelectedRouteIndex] = useState<number>(0);
-  const [showRouteAlternatives, setShowRouteAlternatives] = useState<boolean>(false);
+  const [showRouteAlternatives, setShowRouteAlternatives] = useState<boolean>(true);
   const preferredCorridorRef = useRef<{
     destinationId: string;
     corridorLabel?: string;
@@ -473,7 +473,6 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       if (!next || next.status !== 'available' || next.pathCoordinates.length < 2) return;
       setSelectedRouteIndex(index);
       setActiveRoute(next);
-      setShowRouteAlternatives(false);
       preferredCorridorRef.current = {
         destinationId: next.destination.id,
         corridorLabel: next.corridorLabel,
@@ -676,7 +675,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       setSelectedEvent(null);
       setPreviewDestination(dest);
       setIsPreviewing(true);
-      setShowRouteAlternatives(false);
+      setShowRouteAlternatives(true);
       setIsNavigating(false);
 
       // Clear old preview route only when switching to a different destination/mode
@@ -706,7 +705,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   const handlePreviewModeChange = useCallback(
     async (newMode: NavigationMode) => {
       setSelectedNavMode(newMode);
-      setShowRouteAlternatives(false);
+      setShowRouteAlternatives(true);
       if (!previewDestination) return;
 
       // Clear old preview route options when switching mode

@@ -567,8 +567,8 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
           },
           paint: {
             'line-color': '#FFFFFF',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 6.5, 17, 9.5, 19, 12.5],
-            'line-opacity': 0.85,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 4.5, 17, 6.5, 19, 8.5],
+            'line-opacity': 0.65,
           },
         });
       }
@@ -583,10 +583,10 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
             'line-cap': 'round',
           },
           paint: {
-            'line-color': '#38bdf8',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 4, 17, 6.2, 19, 8.8],
-            'line-dasharray': [2.4, 1.8],
-            'line-opacity': 0.95,
+            'line-color': '#60a5fa',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 2.5, 17, 3.8, 19, 5],
+            'line-dasharray': [2.2, 1.8],
+            'line-opacity': 0.72,
           },
         });
       }

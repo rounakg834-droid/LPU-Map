@@ -1996,7 +1996,7 @@ export class RoutingService implements IRoutingService {
 
     const shortest = Math.min(routeA.distanceMeters, routeB.distanceMeters);
     const longest = Math.max(routeA.distanceMeters, routeB.distanceMeters);
-    if (shortest > 0 && longest > Math.max(shortest * 2.2, shortest + 250)) {
+    if (shortest > 0 && longest > Math.max(shortest * 1.85, shortest + 110)) {
       return false;
     }
 
