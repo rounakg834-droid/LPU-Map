@@ -17,6 +17,27 @@ export function useGeolocation() {
     }
   }, []);
 
+  const requestSinglePosition = useCallback(() => {
+    setStatus('requesting');
+    setErrorMessage(null);
+    setWarningMessage(null);
+
+    geolocationService.getCurrentPosition(
+      (newPos) => {
+        setPosition(newPos);
+        setStatus('granted');
+        setErrorMessage(null);
+        if (newPos.coords.accuracy <= 50) {
+          setWarningMessage(null);
+        }
+      },
+      (errStatus, message) => {
+        setStatus(errStatus);
+        setErrorMessage(message);
+      }
+    );
+  }, []);
+
   const startTracking = useCallback(() => {
     clearCurrentWatch();
     setStatus('requesting');
@@ -78,6 +99,7 @@ export function useGeolocation() {
     isFollowing,
     isTracking: watchIdRef.current !== null,
     startTracking,
+    requestSinglePosition,
     stopTracking,
     setIsFollowing,
     recenter,

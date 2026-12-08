@@ -154,6 +154,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     recenter,
     clearError,
     startTracking,
+    requestSinglePosition,
     stopTracking,
   } = useGeolocation();
 
@@ -537,10 +538,12 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
             }
             return prev;
           });
-          showToast(
-            plan.unreachableReason || 'No connected route found for this travel mode.',
-            plan.status === 'error' ? 'error' : 'warning'
-          );
+          if (!(!origin && plan.requiresGpsPermission)) {
+            showToast(
+              plan.unreachableReason || 'No connected route found for this travel mode.',
+              plan.status === 'error' ? 'error' : 'warning'
+            );
+          }
         }
       } catch (err: any) {
         if (reqId !== previewRequestSeqRef.current || controller.signal.aborted) {
@@ -682,13 +685,13 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       });
 
       if (!userCoords && (geoStatus === 'idle' || geoStatus === 'prompt')) {
-        startTracking();
+        requestSinglePosition();
       }
 
       const origin = userCoords;
       await requestPreviewRoute(origin, dest, mode, activeRoutingEngine);
     },
-    [userCoords, selectedNavMode, activeRoutingEngine, geoStatus, startTracking, requestPreviewRoute]
+    [userCoords, selectedNavMode, activeRoutingEngine, geoStatus, requestSinglePosition, requestPreviewRoute]
   );
 
   // Handle switching transit mode in Directions Preview
@@ -1824,8 +1827,14 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         onShowToast={showToast}
       />
 
-      {/* Notification Toast Stack (Bottom-safe on mobile so MapModeToggle stays clickable) */}
-      <div className="fixed bottom-24 sm:bottom-auto sm:top-20 inset-x-0 z-50 pointer-events-none flex flex-col items-center space-y-2 px-4">
+      {/* Notification Toast Stack (Positioned clear of mobile bottom sheets & MapModeToggle) */}
+      <div
+        className={`fixed ${
+          isPreviewing
+            ? 'top-20'
+            : 'bottom-24 sm:bottom-auto sm:top-20'
+        } inset-x-0 z-50 pointer-events-none flex flex-col items-center space-y-2 px-4`}
+      >
         {toasts.map((toast) => (
           <div key={toast.id} className="pointer-events-auto w-full max-w-sm">
             <Toast {...toast} />
