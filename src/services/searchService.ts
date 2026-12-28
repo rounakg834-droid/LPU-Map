@@ -175,6 +175,8 @@ export class SearchService {
       robot: ['robo-park'],
       sculpture: ['robo-park'],
       statue: ['robo-park'],
+      unipolis: ['unipolis'],
+      'baldev raj mittal unipolis': ['unipolis'],
       'sh. baldevraj mittal auditorium': ['baldevraj-mittal-auditorium'],
       'baldevraj mittal auditorium': ['baldevraj-mittal-auditorium'],
       'lpu auditorium': ['baldevraj-mittal-auditorium'],

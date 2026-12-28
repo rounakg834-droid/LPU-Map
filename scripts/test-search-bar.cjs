@@ -49,7 +49,7 @@ function run() {
 
   // 1. Approved-only data source & zero duplicates
   const emptyResults = searchService.search('');
-  assert.equal(emptyResults.length, 32, 'Curated approved search registry must contain all 32 approved locations');
+  assert.equal(emptyResults.length, 33, 'Curated approved search registry must contain all 33 approved locations');
   assert.equal(new Set(emptyResults.map((l) => l.id)).size, emptyResults.length, 'No duplicate approved locations');
   for (const loc of emptyResults) {
     assert.ok(approvedIdSet.has(loc.id), `Approved search item ${loc.id} must come from curated dataset`);
@@ -103,6 +103,7 @@ function run() {
     ['lpu main gate', 'lpu-main-gate'],
     ['Central Library', 'central-library'],
     ['Library', 'central-library'],
+    ['Unipolis', 'unipolis'],
     ['Uni Health', 'uni-health-center'],
     ['health center', 'uni-health-center'],
     ['Baldevraj', 'baldevraj-mittal-auditorium'],

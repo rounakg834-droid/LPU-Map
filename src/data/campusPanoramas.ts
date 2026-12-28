@@ -167,6 +167,31 @@ export const CAMPUS_PANORAMA_REGISTRY: CampusPanoramaEntry[] = [
       },
     ],
   },
+  {
+    locationId: 'unipolis',
+    title: 'Baldev Raj Mittal Unipolis — 360° Virtual Tour',
+    providerName: 'iviewd / Golden Globe Technologies',
+    status: 'verified',
+    scenes: [
+      {
+        sceneId: 'scene_open_audi',
+        sceneLabel: 'Baldev Raj Mittal Unipolis (Open-Span Auditorium Dome)',
+        renderType: 'iframe',
+        mediaUrl: 'https://iviewd.com/lpu2/?startscene=scene_open_audi',
+        providerUrl: 'https://iviewd.com/lpu2/?startscene=scene_open_audi',
+        attribution: 'Virtual Tour: LPU / iviewd (Golden Globe Technologies)',
+        status: 'verified',
+        permissionLevel: 'public_embed_unconfirmed',
+        hasVerifiedPermission: false,
+        allowsPublicFraming: true,
+        supportsDrag: true,
+        supportsZoom: true,
+        accessNotes:
+          'Verified direct Krpano scene link (?startscene=scene_open_audi) mapped via public Open_Audi.tiles thumbnail and runtime check in LPU official tour host (iviewd.com/lpu2/). No X-Frame-Options/CSP block; formal written embed authorization not yet verified in repo.',
+        verifiedDate: '2026-12-28',
+      },
+    ],
+  },
 
   // --- Prepared canonical campus location slots (no unverified/invented URLs) ---
   createPendingPanoramaSlot(

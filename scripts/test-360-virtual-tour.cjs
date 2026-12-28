@@ -63,13 +63,34 @@ function run() {
   assert.strictEqual(libraryPano.hasVerifiedPermission, false);
   assert.strictEqual(resolvePanoramaPermissionLabel(libraryPano).label, 'Public Web Tour');
 
-  // Sports Complex Indoor Swimming Pool verified scene
+  // Sports Complex Indoor Swimming Pool verified scene (unchanged)
   const sportsPano = getVerifiedPanoramaForLocation('campus-sports-complex');
   assert(sportsPano !== null, 'Expected campus-sports-complex to resolve verified swimming pool scene');
   assert.strictEqual(sportsPano.embedUrl, 'https://iviewd.com/lpu2/?startscene=scene_swimming_pool');
   assert(sportsPano.sceneLabel.includes('Indoor Swimming Pool'), 'Sports Complex must be labeled as Indoor Swimming Pool');
   assert.strictEqual(sportsPano.permissionLevel, 'public_embed_unconfirmed');
   assert.strictEqual(sportsPano.hasVerifiedPermission, false);
+
+  // Baldev Raj Mittal Unipolis verified scene
+  const unipolisPano = getVerifiedPanoramaForLocation('unipolis');
+  assert(unipolisPano !== null, 'Expected unipolis to resolve verified panorama');
+  assert.strictEqual(unipolisPano.activeScene.sceneId, 'scene_open_audi');
+  assert.strictEqual(unipolisPano.embedUrl, 'https://iviewd.com/lpu2/?startscene=scene_open_audi');
+  assert.strictEqual(unipolisPano.permissionLevel, 'public_embed_unconfirmed');
+  assert.strictEqual(unipolisPano.hasVerifiedPermission, false);
+  assert.strictEqual(resolvePanoramaPermissionLabel(unipolisPano).label, 'Public Web Tour');
+
+  for (const other of CAMPUS_PANORAMA_REGISTRY) {
+    if (other.locationId !== 'unipolis') {
+      for (const s of other.scenes) {
+        assert.notStrictEqual(
+          s.mediaUrl,
+          'https://iviewd.com/lpu2/?startscene=scene_open_audi',
+          `Unipolis URL must not be reused for ${other.locationId}`
+        );
+      }
+    }
+  }
 
   // 2. Canonical slots prepared without verified content (no ID merging/renaming, no fake URLs, no Main Gate/Apartment reuse)
   const preparedCanonicalIds = [
