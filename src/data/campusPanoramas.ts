@@ -117,6 +117,57 @@ export const CAMPUS_PANORAMA_REGISTRY: CampusPanoramaEntry[] = [
     ],
   },
 
+  {
+    locationId: 'central-library',
+    title: 'Central Library — 360° Virtual Tour',
+    providerName: 'iviewd / Golden Globe Technologies',
+    status: 'verified',
+    scenes: [
+      {
+        sceneId: 'central-library-scene',
+        sceneLabel: 'Central Library',
+        renderType: 'iframe',
+        mediaUrl: 'https://iviewd.com/lpu2/?startscene=scene_library',
+        providerUrl: 'https://iviewd.com/lpu2/?startscene=scene_library',
+        attribution: 'Virtual Tour: LPU / iviewd (Golden Globe Technologies)',
+        status: 'verified',
+        permissionLevel: 'public_embed_unconfirmed',
+        hasVerifiedPermission: false,
+        allowsPublicFraming: true,
+        supportsDrag: true,
+        supportsZoom: true,
+        accessNotes:
+          'Verified direct Krpano scene link (?startscene=scene_library) opening Central Library in LPU official tour host (iviewd.com/lpu2/). No X-Frame-Options/CSP block; formal written embed authorization not yet verified in repo.',
+        verifiedDate: '2026-12-28',
+      },
+    ],
+  },
+  {
+    locationId: 'campus-sports-complex',
+    title: 'Sports Complex — 360° Indoor Swimming Pool',
+    providerName: 'iviewd / Golden Globe Technologies',
+    status: 'verified',
+    scenes: [
+      {
+        sceneId: 'sports-complex-indoor-swimming-pool',
+        sceneLabel: 'Indoor Swimming Pool (Sports Complex)',
+        renderType: 'iframe',
+        mediaUrl: 'https://iviewd.com/lpu2/?startscene=scene_swimming_pool',
+        providerUrl: 'https://iviewd.com/lpu2/?startscene=scene_swimming_pool',
+        attribution: 'Virtual Tour: LPU / iviewd (Golden Globe Technologies)',
+        status: 'verified',
+        permissionLevel: 'public_embed_unconfirmed',
+        hasVerifiedPermission: false,
+        allowsPublicFraming: true,
+        supportsDrag: true,
+        supportsZoom: true,
+        accessNotes:
+          'Verified direct Krpano scene link (?startscene=scene_swimming_pool) opening the Indoor Swimming Pool scene inside LPU Sports Complex (iviewd.com/lpu2/). Main indoor stadium scene ID remains encrypted in tour.xml; formal written embed authorization not yet verified in repo.',
+        verifiedDate: '2026-12-28',
+      },
+    ],
+  },
+
   // --- Prepared canonical campus location slots (no unverified/invented URLs) ---
   createPendingPanoramaSlot(
     'campus-block-26',
@@ -138,12 +189,7 @@ export const CAMPUS_PANORAMA_REGISTRY: CampusPanoramaEntry[] = [
     'UniHospital & Campus Health Clinic',
     'Canonical UniHospital slot preserved separately awaiting verified 360° panorama asset.'
   ),
-  createPendingPanoramaSlot(
-    'campus-sports-complex',
-    'Sports Complex',
-    'Canonical Sports Complex slot awaiting verified 360° panorama asset.'
-  ),
-  // Hostels (canonical approved IDs)
+  // Hostels (canonical approved IDs; generic Apartment Room scene is never mapped to specific hostels)
   createPendingPanoramaSlot('bh1', 'BH1', 'Awaiting verified hostel 360° panorama asset.'),
   createPendingPanoramaSlot('bh5', 'BH5', 'Awaiting verified hostel 360° panorama asset.'),
   createPendingPanoramaSlot('bh6', 'BH6', 'Awaiting verified hostel 360° panorama asset.'),

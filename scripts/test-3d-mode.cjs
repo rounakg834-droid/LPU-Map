@@ -114,10 +114,11 @@ function run() {
   });
 
   const manualLabels = getManualLabeledLocations(CAMPUS_LOCATIONS);
-  assert.equal(manualLabels.length, 31, 'Exactly 31 manually added/confirmed campus locations should show labels');
+  assert.equal(manualLabels.length, 32, 'Exactly 32 manually added/confirmed campus locations should show labels');
 
   const expectedIds = [
     'lpu-main-gate',
+    'central-library',
     'baldevraj-mittal-auditorium',
     'uni-health-center',
     'unimall',
@@ -166,7 +167,6 @@ function run() {
     'block-38',
     'shanti-devi-auditorium',
     'unipolis',
-    'central-library',
     'bh-1',
     'bh-2',
     'bh-4',

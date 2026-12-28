@@ -55,13 +55,28 @@ function run() {
   assert.strictEqual(mainGateBadge.label, 'Public Web Tour');
   assert(!mainGateBadge.label.toLowerCase().includes('official'));
 
-  // 2. Canonical slots prepared (no ID merging/renaming, no fake URLs, no Main Gate URL reuse)
+  // Central Library verified scene
+  const libraryPano = getVerifiedPanoramaForLocation('central-library');
+  assert(libraryPano !== null, 'Expected central-library to resolve a verified panorama');
+  assert.strictEqual(libraryPano.embedUrl, 'https://iviewd.com/lpu2/?startscene=scene_library');
+  assert.strictEqual(libraryPano.permissionLevel, 'public_embed_unconfirmed');
+  assert.strictEqual(libraryPano.hasVerifiedPermission, false);
+  assert.strictEqual(resolvePanoramaPermissionLabel(libraryPano).label, 'Public Web Tour');
+
+  // Sports Complex Indoor Swimming Pool verified scene
+  const sportsPano = getVerifiedPanoramaForLocation('campus-sports-complex');
+  assert(sportsPano !== null, 'Expected campus-sports-complex to resolve verified swimming pool scene');
+  assert.strictEqual(sportsPano.embedUrl, 'https://iviewd.com/lpu2/?startscene=scene_swimming_pool');
+  assert(sportsPano.sceneLabel.includes('Indoor Swimming Pool'), 'Sports Complex must be labeled as Indoor Swimming Pool');
+  assert.strictEqual(sportsPano.permissionLevel, 'public_embed_unconfirmed');
+  assert.strictEqual(sportsPano.hasVerifiedPermission, false);
+
+  // 2. Canonical slots prepared without verified content (no ID merging/renaming, no fake URLs, no Main Gate/Apartment reuse)
   const preparedCanonicalIds = [
     'campus-block-26',
     'unimall',
     'uni-health-center',
     'unihospital',
-    'campus-sports-complex',
     'bh1',
     'bh5',
     'bh6',
@@ -93,8 +108,12 @@ function run() {
   }
 
   for (const entry of CAMPUS_PANORAMA_REGISTRY) {
-    if (entry.locationId !== 'lpu-main-gate') {
-      for (const scene of entry.scenes) {
+    for (const scene of entry.scenes) {
+      assert(
+        !scene.mediaUrl.includes('scene_hostel_room'),
+        `Generic Apartment Room scene must not be mapped to ${entry.locationId}`
+      );
+      if (entry.locationId !== 'lpu-main-gate') {
         assert.notStrictEqual(
           scene.mediaUrl,
           MAIN_GATE_TOUR_URL,
