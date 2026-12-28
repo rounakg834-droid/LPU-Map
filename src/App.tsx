@@ -18,6 +18,7 @@ import { AdminDashboardModal } from './components/admin/AdminDashboardModal';
 import { ShareLocationModal } from './components/sharing/ShareLocationModal';
 import { ActiveShareBanner } from './components/sharing/ActiveShareBanner';
 import { EmergencyModal } from './components/emergency/EmergencyModal';
+import { PanoramaViewerModal } from './components/media/PanoramaViewerModal';
 import { QRScannerModal } from './components/qr/QRScannerModal';
 import { ReportClosureModal } from './components/navigation/ReportClosureModal';
 import { OfflineBanner } from './components/common/OfflineBanner';
@@ -50,6 +51,7 @@ import { RoadClosure } from './types/roadClosure';
 
 function CampusNavigatorView({ navigate }: { navigate: (path: string) => void }) {
   const [selectedLocation, setSelectedLocation] = useState<CampusLocation | null>(null);
+  const [panoramaLocation, setPanoramaLocation] = useState<CampusLocation | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<LocationCategory | 'all'>('all');
   const [isSavedModalOpen, setIsSavedModalOpen] = useState<boolean>(false);
   const [isNavMenuOpen, setIsNavMenuOpen] = useState<boolean>(false);
@@ -1713,6 +1715,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           onStartNavigation={handleStartNavigation}
           onRequestGps={startTracking}
           onAddEvent={handleOpenAddEventFromLocation}
+          onOpen360View={(loc) => setPanoramaLocation(loc)}
           preferEngine={activeRoutingEngine}
         />
       )}
@@ -1860,6 +1863,13 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
           setReportingEvent(null);
         }}
         onShowToast={showToast}
+      />
+
+      {/* Embedded 360° Virtual Tour Overlay (Preserves Map & Selection State Underneath) */}
+      <PanoramaViewerModal
+        location={panoramaLocation}
+        isOpen={Boolean(panoramaLocation) && !isNavigating}
+        onClose={() => setPanoramaLocation(null)}
       />
 
       {/* Secure Admin Dashboard Console */}

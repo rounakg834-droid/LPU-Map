@@ -17,9 +17,11 @@ import {
   CheckCircle2,
   Compass,
   Sparkles,
+  Orbit,
 } from 'lucide-react';
 import { CampusLocation, Coordinates } from '../../types/location';
 import { NavigationMode } from '../../types/navigation';
+import { getVerifiedPanoramaForLocation } from '../../data/campusPanoramas';
 import { VerificationBadge } from './VerificationBadge';
 import { ModeSelector } from '../navigation/ModeSelector';
 
@@ -34,6 +36,7 @@ interface PlaceDetailsSheetProps {
   onStartNavigation?: (plan: import('../../types/navigation').RoutePlan) => void;
   onRequestGps?: () => void;
   onAddEvent?: (locationId: string) => void;
+  onOpen360View?: (location: CampusLocation) => void;
   preferEngine?: 'campus' | 'valhalla';
 }
 
@@ -48,12 +51,14 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
   onStartNavigation,
   onRequestGps,
   onAddEvent,
+  onOpen360View,
   preferEngine = 'campus',
 }) => {
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
   const [showDirections, setShowDirections] = useState<boolean>(false);
   const [currentMode, setCurrentMode] = useState<NavigationMode>('walking');
   const [copiedCoords, setCopiedCoords] = useState<boolean>(false);
+  const verifiedPanorama = getVerifiedPanoramaForLocation(location.id);
 
   // Touch gesture tracking for mobile swipe up/down
   const touchStartY = useRef<number>(0);
@@ -255,6 +260,18 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
           <span>{location.coordinates ? 'Get Directions' : 'Verification Pending'}</span>
         </button>
 
+        {verifiedPanorama && onOpen360View && (
+          <button
+            type="button"
+            onClick={() => onOpen360View(location)}
+            data-testid="open-360-view-btn"
+            className="flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/60 hover:bg-indigo-100/80 transition active:scale-95 whitespace-nowrap"
+          >
+            <Orbit className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+            <span>360° View</span>
+          </button>
+        )}
+
         <button
           onClick={() => {
             onToggleSave(location.id);
@@ -441,6 +458,41 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
                 Official building photograph pending on-ground physical survey. No unverified stock photos are shown.
               </p>
             </div>
+          </div>
+        )}
+
+        {/* 360° Virtual Tour Status Card */}
+        {verifiedPanorama ? (
+          <div
+            className="p-3.5 bg-gradient-to-r from-indigo-50/85 via-blue-50/50 to-slate-50 rounded-2xl border border-indigo-200/80 flex items-center justify-between gap-3"
+            data-testid="verified-360-card"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-white border border-indigo-200/80 flex items-center justify-center shrink-0">
+                <Orbit className="w-4 h-4 text-indigo-600" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-800">360° Virtual Tour Available</p>
+                <p className="text-[11px] text-slate-600 truncate">{verifiedPanorama.sceneLabel}</p>
+              </div>
+            </div>
+            {onOpen360View && (
+              <button
+                type="button"
+                onClick={() => onOpen360View(location)}
+                className="px-3 py-1.5 rounded-full text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shrink-0 transition active:scale-95"
+              >
+                Open 360°
+              </button>
+            )}
+          </div>
+        ) : (
+          <div
+            className="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200/70 dark:border-slate-700/60 flex items-center gap-2.5 text-[11px] text-slate-500 dark:text-slate-400"
+            data-testid="no-360-tour-notice"
+          >
+            <Orbit className="w-4 h-4 text-slate-400 shrink-0" />
+            <span>360° Virtual Tour: Not yet available for this location.</span>
           </div>
         )}
 
