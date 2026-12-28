@@ -26,63 +26,258 @@ function read(relPath) {
 }
 
 function run() {
-  console.log('=== Testing Embedded 360° Virtual Tour Prototype ===');
+  console.log('=== Testing Upgraded 360° Virtual Tour System ===');
 
   const {
+    MAIN_GATE_TOUR_URL,
+    CAMPUS_PANORAMA_REGISTRY,
     CAMPUS_PANORAMAS,
+    getPanoramaRegistryEntry,
     getVerifiedPanoramaForLocation,
     getPanoramaAvailabilityStatus,
+    resolvePanoramaPermissionLabel,
+    isSafePanoramaUrl,
   } = loadTs('src/data/campusPanoramas.ts');
 
-  // 1. Registry contains verified prototype location with real https embed URL
-  assert(Array.isArray(CAMPUS_PANORAMAS) && CAMPUS_PANORAMAS.length >= 1, 'Expected at least 1 verified campus panorama');
+  // 1. Main Gate remains verified & working without overstating permission
+  assert(Array.isArray(CAMPUS_PANORAMAS) && CAMPUS_PANORAMAS.length === CAMPUS_PANORAMA_REGISTRY.length);
   const mainGatePano = getVerifiedPanoramaForLocation('lpu-main-gate');
   assert(mainGatePano !== null, 'Expected lpu-main-gate to resolve a verified panorama');
-  assert.strictEqual(mainGatePano.embedUrl, 'https://iviewd.com/lpu2/');
-  assert.strictEqual(mainGatePano.embedMethod, 'official-iframe');
+  assert.strictEqual(mainGatePano.embedUrl, MAIN_GATE_TOUR_URL);
+  assert.strictEqual(mainGatePano.embedMethod, 'public-iframe');
+  assert.strictEqual(mainGatePano.hasVerifiedPermission, false);
   assert.strictEqual(mainGatePano.isVerifiedAvailable, true);
   assert.strictEqual(mainGatePano.supportsDrag, true);
   assert.strictEqual(mainGatePano.supportsZoom, true);
 
-  // 2. Locations without verified tours must honestly report unavailable (never fake URLs)
-  assert.strictEqual(getVerifiedPanoramaForLocation('unimall'), null, 'UniMall should not fabricate an unverified panorama URL');
-  assert.strictEqual(getVerifiedPanoramaForLocation('block-34'), null);
+  const mainGateBadge = resolvePanoramaPermissionLabel(mainGatePano);
+  assert.strictEqual(mainGateBadge.isVerifiedPermission, false);
+  assert.strictEqual(mainGateBadge.label, 'Public Web Tour');
+  assert(!mainGateBadge.label.toLowerCase().includes('official'));
+
+  // 2. Canonical slots prepared (no ID merging/renaming, no fake URLs, no Main Gate URL reuse)
+  const preparedCanonicalIds = [
+    'campus-block-26',
+    'unimall',
+    'uni-health-center',
+    'unihospital',
+    'campus-sports-complex',
+    'bh1',
+    'bh5',
+    'bh6',
+    'bh11',
+    'bh12',
+    'bh13',
+    'gh7',
+    'admission-block',
+    'unipolish',
+    'campus-food-court',
+    'robo-park',
+    'baldevraj-mittal-auditorium',
+  ];
+
+  for (const id of preparedCanonicalIds) {
+    const entry = getPanoramaRegistryEntry(id);
+    assert(entry !== null, `Expected canonical registry slot for ${id}`);
+    assert.strictEqual(entry.status, 'pending', `${id} must remain pending without verified media`);
+    assert.deepStrictEqual(entry.scenes, [], `${id} must not invent or reuse panorama scenes`);
+    assert.strictEqual(
+      getVerifiedPanoramaForLocation(id),
+      null,
+      `${id} must not return an active panorama while unverified`
+    );
+    const avail = getPanoramaAvailabilityStatus(id);
+    assert.strictEqual(avail.available, false);
+    assert.strictEqual(avail.status, 'pending');
+    assert(avail.message.toLowerCase().includes('not yet available'));
+  }
+
+  for (const entry of CAMPUS_PANORAMA_REGISTRY) {
+    if (entry.locationId !== 'lpu-main-gate') {
+      for (const scene of entry.scenes) {
+        assert.notStrictEqual(
+          scene.mediaUrl,
+          MAIN_GATE_TOUR_URL,
+          `Must never reuse Main Gate URL for ${entry.locationId}`
+        );
+      }
+    }
+  }
+
   assert.strictEqual(getVerifiedPanoramaForLocation(null), null);
+  assert.strictEqual(getPanoramaAvailabilityStatus('non-existent-id').status, 'unmapped');
 
-  const unavailableStatus = getPanoramaAvailabilityStatus('unimall');
-  assert.strictEqual(unavailableStatus.available, false);
-  assert.strictEqual(unavailableStatus.spec, null);
-  assert(unavailableStatus.message.toLowerCase().includes('not yet available'));
+  // 3. Registry engine validation: per-location URLs, multi-scene, equirectangular, broken/disabled/unsafe rejection
+  assert.strictEqual(isSafePanoramaUrl('https://example.com/tour/', 'iframe'), true);
+  assert.strictEqual(isSafePanoramaUrl('http://example.com/tour/', 'iframe'), false);
+  assert.strictEqual(isSafePanoramaUrl('javascript:alert(1)', 'iframe'), false);
+  assert.strictEqual(isSafePanoramaUrl('/panoramas/sample.jpg', 'equirectangular'), true);
+  assert.strictEqual(isSafePanoramaUrl('//evil.example/a.jpg', 'equirectangular'), false);
 
-  const availableStatus = getPanoramaAvailabilityStatus('lpu-main-gate');
-  assert.strictEqual(availableStatus.available, true);
-  assert.strictEqual(availableStatus.spec.locationId, 'lpu-main-gate');
+  const syntheticRegistry = [
+    {
+      locationId: 'unimall',
+      title: 'UniMall — 360° Tour',
+      providerName: 'LPU Campus Media',
+      status: 'verified',
+      scenes: [
+        {
+          sceneId: 'unimall-atrium',
+          sceneLabel: 'UniMall Main Atrium',
+          renderType: 'equirectangular',
+          mediaUrl: '/panoramas/unimall-atrium.jpg',
+          attribution: 'LPU Campus Media',
+          status: 'verified',
+          permissionLevel: 'university_owned',
+          hasVerifiedPermission: true,
+          supportsDrag: true,
+          supportsZoom: true,
+          accessNotes: 'Campus owned equirectangular photo.',
+        },
+        {
+          sceneId: 'unimall-plaza',
+          sceneLabel: 'UniMall Exterior Plaza',
+          renderType: 'iframe',
+          mediaUrl: 'https://tours.example.edu/unimall-plaza/',
+          providerUrl: 'https://tours.example.edu/unimall-plaza/',
+          attribution: 'LPU Virtual Tour',
+          status: 'verified',
+          permissionLevel: 'verified_permission',
+          hasVerifiedPermission: true,
+          supportsDrag: true,
+          supportsZoom: true,
+          accessNotes: 'Written embed permission confirmed.',
+        },
+      ],
+    },
+    {
+      locationId: 'campus-block-26',
+      title: 'Block 26',
+      providerName: 'Test',
+      status: 'broken',
+      scenes: [
+        {
+          sceneId: 'b26',
+          sceneLabel: 'Block 26 Exterior',
+          renderType: 'iframe',
+          mediaUrl: 'https://tours.example.edu/block-26/',
+          attribution: 'Test',
+          status: 'verified',
+          permissionLevel: 'verified_permission',
+          hasVerifiedPermission: true,
+          supportsDrag: true,
+          supportsZoom: true,
+          accessNotes: 'Broken host',
+        },
+      ],
+    },
+    {
+      locationId: 'campus-sports-complex',
+      title: 'Sports Complex',
+      providerName: 'Test',
+      status: 'verified',
+      scenes: [
+        {
+          sceneId: 'reuse-bad',
+          sceneLabel: 'Invalid Reuse',
+          renderType: 'iframe',
+          mediaUrl: MAIN_GATE_TOUR_URL,
+          attribution: 'Invalid',
+          status: 'verified',
+          permissionLevel: 'public_embed_unconfirmed',
+          hasVerifiedPermission: false,
+          allowsPublicFraming: true,
+          supportsDrag: true,
+          supportsZoom: true,
+          accessNotes: 'Must be rejected',
+        },
+      ],
+    },
+    {
+      locationId: 'bh1',
+      title: 'BH1',
+      providerName: 'Test',
+      status: 'verified',
+      scenes: [
+        {
+          sceneId: 'unpermitted',
+          sceneLabel: 'Unpermitted',
+          renderType: 'iframe',
+          mediaUrl: 'https://tours.example.edu/bh1/',
+          attribution: 'Test',
+          status: 'verified',
+          permissionLevel: 'verified_permission',
+          hasVerifiedPermission: false,
+          supportsDrag: true,
+          supportsZoom: true,
+          accessNotes: 'Permission flag false',
+        },
+      ],
+    },
+  ];
 
-  // 3. PlaceDetailsSheet conditional rendering contracts
+  const uniMallSynth = getVerifiedPanoramaForLocation('unimall', syntheticRegistry);
+  assert(uniMallSynth !== null);
+  assert.strictEqual(uniMallSynth.renderType, 'equirectangular');
+  assert.strictEqual(uniMallSynth.scenes.length, 2);
+  assert.strictEqual(resolvePanoramaPermissionLabel(uniMallSynth).label, 'University Media');
+
+  const uniMallScene2 = getVerifiedPanoramaForLocation('unimall', syntheticRegistry, 'unimall-plaza');
+  assert(uniMallScene2 !== null);
+  assert.strictEqual(uniMallScene2.renderType, 'iframe');
+  assert.strictEqual(resolvePanoramaPermissionLabel(uniMallScene2).label, 'Authorized Tour');
+
+  assert.strictEqual(getVerifiedPanoramaForLocation('campus-block-26', syntheticRegistry), null);
+  assert.strictEqual(getPanoramaAvailabilityStatus('campus-block-26', syntheticRegistry).status, 'broken');
+  assert.strictEqual(
+    getVerifiedPanoramaForLocation('campus-sports-complex', syntheticRegistry),
+    null,
+    'Reusing Main Gate URL on another ID must be rejected'
+  );
+  assert.strictEqual(
+    getVerifiedPanoramaForLocation('bh1', syntheticRegistry),
+    null,
+    'verified_permission scene without hasVerifiedPermission=true must be rejected'
+  );
+
+  // 4. PlaceDetailsSheet contracts: verified gating + responsive wrapping
   const sheetSrc = read('src/components/sheet/PlaceDetailsSheet.tsx');
-  assert(sheetSrc.includes('getVerifiedPanoramaForLocation'), 'PlaceDetailsSheet should consult campusPanoramas registry');
-  assert(sheetSrc.includes('open-360-view-btn'), 'PlaceDetailsSheet should render open-360-view-btn testid when available');
-  assert(sheetSrc.includes('verifiedPanorama && onOpen360View'), '360° View button must only render when verified panorama exists');
-  assert(sheetSrc.includes('no-360-tour-notice'), 'PlaceDetailsSheet must clearly show unavailable state when no 360° tour exists');
+  assert(sheetSrc.includes('getPanoramaAvailabilityStatus'));
+  assert(sheetSrc.includes('open-360-view-btn'));
+  assert(sheetSrc.includes('verifiedPanorama && onOpen360View'));
+  assert(sheetSrc.includes('no-360-tour-notice'));
+  assert(sheetSrc.includes('flex-wrap items-center'), 'Action row must wrap cleanly so Share/360 stay accessible on narrow mobile');
 
-  // 4. PanoramaViewerModal contracts: iframe handling, loading/error states, Escape/Close button, attribution
+  // 5. PanoramaViewerModal contracts: permission accuracy, Back/Escape, mobile Full Tour, equirectangular support
   const modalSrc = read('src/components/media/PanoramaViewerModal.tsx');
-  assert(modalSrc.includes('panorama-viewer-modal'), 'PanoramaViewerModal root testid missing');
-  assert(modalSrc.includes('close-360-view-btn'), 'PanoramaViewerModal close button testid missing');
-  assert(modalSrc.includes('panorama-iframe'), 'PanoramaViewerModal iframe missing');
-  assert(modalSrc.includes('panorama-loading'), 'PanoramaViewerModal loading overlay missing');
-  assert(modalSrc.includes('panorama-error'), 'PanoramaViewerModal error fallback missing');
-  assert(modalSrc.includes('panorama-unavailable'), 'PanoramaViewerModal unavailable fallback missing');
-  assert(modalSrc.includes("event.key === 'Escape'"), 'PanoramaViewerModal must close on Escape');
+  assert(modalSrc.includes('panorama-viewer-modal'));
+  assert(modalSrc.includes('close-360-view-btn'));
+  assert(modalSrc.includes('panorama-iframe'));
+  assert(modalSrc.includes('EquirectangularPanoramaCanvas'));
+  assert(modalSrc.includes('open-full-tour-link'));
+  const fullTourLinkMatch = modalSrc.match(/data-testid="open-full-tour-link"[\s\S]{0,220}/);
+  assert(
+    fullTourLinkMatch && !fullTourLinkMatch[0].includes('hidden '),
+    'Open Full Tour link must remain visible on mobile viewports'
+  );
+  assert(!modalSrc.includes('Official Embed'), 'Must never display hardcoded misleading Official Embed claim');
+  assert(modalSrc.includes("event.key === 'Escape'"));
+  assert(modalSrc.includes('popstate') && modalSrc.includes('lpuPanoramaModal'));
+  assert(modalSrc.includes('resolvePanoramaPermissionLabel'));
 
-  // 5. App integration preserves underlying map and selection state without clearing map
+  // 6. App.tsx navigation & POI cleanup contracts
   const appSrc = read('src/App.tsx');
-  assert(appSrc.includes('panoramaLocation'), 'App.tsx must hold panoramaLocation overlay state');
-  assert(appSrc.includes('<PanoramaViewerModal'), 'App.tsx must mount PanoramaViewerModal above the map');
-  assert(appSrc.includes('onOpen360View={(loc) => setPanoramaLocation(loc)}'), 'App.tsx must wire onOpen360View to PlaceDetailsSheet');
-  assert(appSrc.includes('isOpen={Boolean(panoramaLocation) && !isNavigating}'), '360° viewer must never interfere with active navigation');
+  assert(appSrc.includes('panoramaLocation'));
+  assert(appSrc.includes('<PanoramaViewerModal'));
+  assert(appSrc.includes('onOpen360View={(loc) => setPanoramaLocation(loc)}'));
+  assert(appSrc.includes('isOpen={Boolean(panoramaLocation) && !isNavigating && !isPreviewing}'));
+  const clearMatches = appSrc.match(/setPanoramaLocation\(null\)/g) || [];
+  assert(
+    clearMatches.length >= 6,
+    `Expected setPanoramaLocation(null) in POI switch, preview, navigation start/stop, effect, and modal close (found ${clearMatches.length})`
+  );
 
-  console.log('✓ All 360° Virtual Tour integration tests passed!');
+  console.log('✓ All upgraded 360° Virtual Tour tests passed!');
 }
 
 run();

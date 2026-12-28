@@ -21,7 +21,10 @@ import {
 } from 'lucide-react';
 import { CampusLocation, Coordinates } from '../../types/location';
 import { NavigationMode } from '../../types/navigation';
-import { getVerifiedPanoramaForLocation } from '../../data/campusPanoramas';
+import {
+  getPanoramaAvailabilityStatus,
+  getVerifiedPanoramaForLocation,
+} from '../../data/campusPanoramas';
 import { VerificationBadge } from './VerificationBadge';
 import { ModeSelector } from '../navigation/ModeSelector';
 
@@ -58,7 +61,10 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
   const [showDirections, setShowDirections] = useState<boolean>(false);
   const [currentMode, setCurrentMode] = useState<NavigationMode>('walking');
   const [copiedCoords, setCopiedCoords] = useState<boolean>(false);
-  const verifiedPanorama = getVerifiedPanoramaForLocation(location.id);
+  const panoramaStatus = getPanoramaAvailabilityStatus(location.id);
+  const verifiedPanorama = panoramaStatus.available
+    ? getVerifiedPanoramaForLocation(location.id)
+    : null;
 
   // Touch gesture tracking for mobile swipe up/down
   const touchStartY = useRef<number>(0);
@@ -232,8 +238,8 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
         </div>
       </div>
 
-      {/* Main Action Bar (Directions, Save, Share, GPS Fix) */}
-      <div className="px-4 py-2.5 sm:px-5 flex items-center gap-1.5 sm:gap-2 overflow-x-auto border-b border-slate-100 dark:border-slate-800/80 no-scrollbar flex-shrink-0">
+      {/* Main Action Bar (Directions, 360° View, Save, Share, Event, GPS) */}
+      <div className="px-3.5 py-2 sm:px-5 sm:py-2.5 flex flex-wrap items-center gap-1.5 sm:gap-2 border-b border-slate-100 dark:border-slate-800/80 flex-shrink-0">
         <button
           onClick={() => {
             if (!location.coordinates) {
@@ -248,7 +254,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
             }
           }}
           disabled={!location.coordinates}
-          className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold transition active:scale-95 whitespace-nowrap shadow-sm ${
+          className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-xs font-semibold transition active:scale-95 whitespace-nowrap shadow-sm ${
             !location.coordinates
               ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
               : showDirections
@@ -265,7 +271,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
             type="button"
             onClick={() => onOpen360View(location)}
             data-testid="open-360-view-btn"
-            className="flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/60 hover:bg-indigo-100/80 transition active:scale-95 whitespace-nowrap"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/60 hover:bg-indigo-100/80 transition active:scale-95 whitespace-nowrap"
           >
             <Orbit className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
             <span>360° View</span>
@@ -280,7 +286,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
               isSaved ? 'info' : 'success'
             );
           }}
-          className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold transition active:scale-95 whitespace-nowrap ${
+          className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-xs font-semibold transition active:scale-95 whitespace-nowrap ${
             isSaved
               ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700'
               : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80'
@@ -292,7 +298,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
 
         <button
           onClick={handleShare}
-          className="flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 transition active:scale-95 whitespace-nowrap"
+          className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 transition active:scale-95 whitespace-nowrap"
         >
           <Share2 className="w-3.5 h-3.5" />
           <span>Share</span>
@@ -301,7 +307,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
         {onAddEvent && (
           <button
             onClick={() => onAddEvent(location.id)}
-            className="flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100/80 transition active:scale-95 whitespace-nowrap"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-xs font-semibold bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100/80 transition active:scale-95 whitespace-nowrap"
           >
             <Sparkles className="w-3.5 h-3.5 text-purple-600" />
             <span>Add Event</span>
@@ -311,7 +317,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
         {location.coordinates && (
           <button
             onClick={copyCoordinates}
-            className="flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 transition active:scale-95 whitespace-nowrap"
+            className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 transition active:scale-95 whitespace-nowrap"
             title="Copy coordinates"
           >
             {copiedCoords ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <MapPin className="w-3.5 h-3.5" />}
@@ -492,7 +498,7 @@ export const PlaceDetailsSheet: React.FC<PlaceDetailsSheetProps> = ({
             data-testid="no-360-tour-notice"
           >
             <Orbit className="w-4 h-4 text-slate-400 shrink-0" />
-            <span>360° Virtual Tour: Not yet available for this location.</span>
+            <span>{panoramaStatus.message}</span>
           </div>
         )}
 

@@ -393,6 +393,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         setRouteOptions([]);
       }
       setShowRouteAlternatives(false);
+      setPanoramaLocation(null);
       setSelectedLocation(loc);
       setSelectedEvent(null);
       setIsFollowing(false);
@@ -408,6 +409,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         setPreviewDestination(null);
         setActiveRoute(null);
       }
+      setPanoramaLocation(null);
       setSelectedEvent(event);
       setSelectedLocation(null);
       setIsFollowing(false);
@@ -669,6 +671,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       setIsPaused(false);
       setHasArrived(arrivedDestNow);
       setHasArrivedAtParking(arrivedParkingNow);
+      setPanoramaLocation(null);
       setSelectedLocation(null);
       setSelectedEvent(null);
       setIsFollowing(true);
@@ -710,6 +713,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     setIsNavigatingToFriend(false);
     setHasArrived(false);
     setHasArrivedAtParking(false);
+    setPanoramaLocation(null);
     setActiveRoute(null);
     setRouteOptions([]);
     setSelectedRouteIndex(0);
@@ -729,9 +733,23 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     showToast('Navigation ended', 'info');
   }, [showToast]);
 
+  // Prevent stale 360° viewer from reopening after navigation or POI changes
+  useEffect(() => {
+    if (!panoramaLocation) return;
+    if (
+      isNavigating ||
+      isPreviewing ||
+      !selectedLocation ||
+      selectedLocation.id !== panoramaLocation.id
+    ) {
+      setPanoramaLocation(null);
+    }
+  }, [panoramaLocation, isNavigating, isPreviewing, selectedLocation]);
+
   // Handle opening directions preview (State A: Directions Preview)
   const handleGetDirections = useCallback(
     async (dest: CampusLocation, mode: NavigationMode = selectedNavMode) => {
+      setPanoramaLocation(null);
       setSelectedLocation(null);
       setSelectedEvent(null);
       setPreviewDestination(dest);
@@ -2004,7 +2022,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       {/* Embedded 360° Virtual Tour Overlay (Preserves Map & Selection State Underneath) */}
       <PanoramaViewerModal
         location={panoramaLocation}
-        isOpen={Boolean(panoramaLocation) && !isNavigating}
+        isOpen={Boolean(panoramaLocation) && !isNavigating && !isPreviewing}
         onClose={() => setPanoramaLocation(null)}
       />
 
