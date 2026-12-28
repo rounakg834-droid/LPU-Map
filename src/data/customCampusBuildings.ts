@@ -349,6 +349,9 @@ const CUSTOM_BUILDING_ID_SET = new Set(CUSTOM_CAMPUS_BUILDING_SEEDS.map((s) => s
 const MANUAL_CONFIRMED_ID_SET = new Set<string>(MANUAL_CONFIRMED_LOCATION_IDS);
 
 export function isManuallyRegisteredLabelLocation(loc: CampusLocation): boolean {
+  if (loc.id === 'unipolish' && MANUAL_CONFIRMED_ID_SET.has('unipolis')) {
+    return false;
+  }
   return CUSTOM_BUILDING_ID_SET.has(loc.id) || MANUAL_CONFIRMED_ID_SET.has(loc.id);
 }
 
@@ -371,6 +374,8 @@ export function getManualLabeledLocations(locations: CampusLocation[]): CampusLo
 
   for (const customBld of CUSTOM_CAMPUS_BUILDINGS) {
     if (seen.has(customBld.id)) continue;
+    // Canonical Unipolis supersedes the legacy UniPolish duplicate marker in UI/Search
+    if (customBld.id === 'unipolish' && seen.has('unipolis')) continue;
     const match = locations.find((l) => l.id === customBld.id) || customBld;
     const labelText = (match.shortName || match.name || '').trim();
     if (match.coordinates && labelText.length > 0) {

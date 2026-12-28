@@ -71,14 +71,23 @@ function run() {
   assert.strictEqual(sportsPano.permissionLevel, 'public_embed_unconfirmed');
   assert.strictEqual(sportsPano.hasVerifiedPermission, false);
 
-  // Baldev Raj Mittal Unipolis verified scene
+  // Baldev Raj Mittal Unipolis verified scene & typo/legacy alias resolution ('unipolish' -> 'unipolis')
   const unipolisPano = getVerifiedPanoramaForLocation('unipolis');
   assert(unipolisPano !== null, 'Expected unipolis to resolve verified panorama');
+  assert.strictEqual(unipolisPano.locationId, 'unipolis');
   assert.strictEqual(unipolisPano.activeScene.sceneId, 'scene_open_audi');
   assert.strictEqual(unipolisPano.embedUrl, 'https://iviewd.com/lpu2/?startscene=scene_open_audi');
   assert.strictEqual(unipolisPano.permissionLevel, 'public_embed_unconfirmed');
   assert.strictEqual(unipolisPano.hasVerifiedPermission, false);
   assert.strictEqual(resolvePanoramaPermissionLabel(unipolisPano).label, 'Public Web Tour');
+
+  const unipolishAliasPano = getVerifiedPanoramaForLocation('unipolish');
+  assert(unipolishAliasPano !== null, 'Expected unipolish alias to resolve to canonical unipolis panorama');
+  assert.strictEqual(unipolishAliasPano.locationId, 'unipolis');
+  assert.strictEqual(unipolishAliasPano.activeScene.sceneId, unipolisPano.activeScene.sceneId);
+  assert.strictEqual(unipolishAliasPano.embedUrl, unipolisPano.embedUrl);
+  assert.strictEqual(getPanoramaAvailabilityStatus('unipolish').available, true);
+  assert.strictEqual(getPanoramaAvailabilityStatus('unipolish').status, 'verified');
 
   for (const other of CAMPUS_PANORAMA_REGISTRY) {
     if (other.locationId !== 'unipolis') {
@@ -106,7 +115,6 @@ function run() {
     'bh13',
     'gh7',
     'admission-block',
-    'unipolish',
     'campus-food-court',
     'robo-park',
     'baldevraj-mittal-auditorium',

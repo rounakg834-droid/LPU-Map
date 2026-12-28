@@ -288,7 +288,7 @@ export const CAMPUS_LOCATIONS: CampusLocation[] = [
       isVerified: false,
     },
     source: 'OpenStreetMap node & LPU official infrastructure records',
-    tags: ['unipolis', 'baldev raj mittal', 'auditorium', 'convocation', 'fests', 'events', 'mega stage', 'concerts'],
+    tags: ['unipolis', 'unipolish', 'uni polish', 'uni-polish', 'baldev raj mittal', 'auditorium', 'convocation', 'fests', 'events', 'mega stage', 'concerts'],
     gateAccess: 'North-western internal spine road.'
   },
   {

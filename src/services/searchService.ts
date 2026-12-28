@@ -79,7 +79,8 @@ export class SearchService {
       (loc) =>
         loc.coordinates !== undefined &&
         loc.id !== 'block-26' &&
-        loc.id !== 'block-27'
+        loc.id !== 'block-27' &&
+        loc.id !== 'unipolish'
     );
 
     const category = filters?.category;
@@ -165,8 +166,10 @@ export class SearchService {
       salon: ['unimall'],
       haircut: ['unimall'],
       stationery: ['unimall'],
-      unipolish: ['unipolish'],
-      'uni polish': ['unipolish'],
+      unipolish: ['unipolis', 'baldev raj mittal unipolis'],
+      'uni polish': ['unipolis', 'baldev raj mittal unipolis'],
+      'uni-polish': ['unipolis', 'baldev raj mittal unipolis'],
+      polish: ['unipolis', 'baldev raj mittal unipolis'],
       helipad: ['lpu-helipad'],
       'lpu helipad': ['lpu-helipad'],
       heliport: ['lpu-helipad'],
@@ -175,7 +178,7 @@ export class SearchService {
       robot: ['robo-park'],
       sculpture: ['robo-park'],
       statue: ['robo-park'],
-      unipolis: ['unipolis'],
+      unipolis: ['unipolis', 'baldev raj mittal unipolis'],
       'baldev raj mittal unipolis': ['unipolis'],
       'sh. baldevraj mittal auditorium': ['baldevraj-mittal-auditorium'],
       'baldevraj mittal auditorium': ['baldevraj-mittal-auditorium'],

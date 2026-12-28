@@ -916,7 +916,18 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       candidatesToDisplay.push(unimall);
     }
 
+    const centralLibrary = locations.find((l) => l.id === 'central-library');
+    if (centralLibrary && centralLibrary.coordinates && (centralLibrary.shortName || centralLibrary.name)?.trim()) {
+      candidatesToDisplay.push(centralLibrary);
+    }
+
+    const unipolis = locations.find((l) => l.id === 'unipolis');
+    if (unipolis && unipolis.coordinates && (unipolis.shortName || unipolis.name)?.trim()) {
+      candidatesToDisplay.push(unipolis);
+    }
+
     CUSTOM_CAMPUS_BUILDINGS.forEach((customBld) => {
+      if (customBld.id === 'unipolish' && unipolis) return;
       const bld = locations.find((l) => l.id === customBld.id) || customBld;
       if (
         bld.coordinates &&
@@ -1000,10 +1011,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         bgColor = '#0d9488';
         label = loc.shortName || loc.name;
         iconSvg = `<svg class="w-3 h-3 text-white flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M15 9h.01M9 13h.01M15 13h.01M9 17h6"/></svg>`;
-      } else if (loc.id === 'unipolish') {
-        bgColor = '#0ea5e9';
-        label = 'UniPolish';
-        iconSvg = `<svg class="w-3 h-3 text-white flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`;
+      } else if (loc.id === 'unipolis' || loc.id === 'unipolish') {
+        bgColor = '#8b5cf6';
+        label = 'Unipolis';
+        iconSvg = `<svg class="w-3.5 h-3.5 text-white flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M2 10s3-3 3-8M22 10s-3-3-3-8M4 22h16M4 18h16m-11-4 3-3 3 3M12 11v7"/></svg>`;
       } else if (loc.id === 'robo-park') {
         bgColor = '#334155';
         label = 'Robo Park LPU';

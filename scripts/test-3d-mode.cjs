@@ -114,7 +114,7 @@ function run() {
   });
 
   const manualLabels = getManualLabeledLocations(CAMPUS_LOCATIONS);
-  assert.equal(manualLabels.length, 33, 'Exactly 33 manually added/confirmed campus locations should show labels');
+  assert.equal(manualLabels.length, 32, 'Exactly 32 canonical manually added/confirmed campus locations should show labels');
 
   const expectedIds = [
     'lpu-main-gate',
@@ -140,7 +140,6 @@ function run() {
     'block-28',
     'block-29',
     'admission-block',
-    'unipolish',
     'lpu-helipad',
     'robo-park',
     'campus-block-41',
@@ -167,6 +166,7 @@ function run() {
     'block-36',
     'block-38',
     'shanti-devi-auditorium',
+    'unipolish',
     'bh-1',
     'bh-2',
     'bh-4',
@@ -191,11 +191,11 @@ function run() {
   }
 
   // Verify removing a name dynamically hides its label
-  const withoutUniPolishName = CAMPUS_LOCATIONS.map((l) =>
-    l.id === 'unipolish' ? { ...l, name: '', shortName: '' } : l
+  const withoutUnipolisName = CAMPUS_LOCATIONS.map((l) =>
+    l.id === 'unipolis' ? { ...l, name: '', shortName: '' } : l
   );
   assert.equal(
-    getManualLabeledLocations(withoutUniPolishName).some((l) => l.id === 'unipolish'),
+    getManualLabeledLocations(withoutUnipolisName).some((l) => l.id === 'unipolis'),
     false,
     'Removing a manually added name must automatically hide its label'
   );

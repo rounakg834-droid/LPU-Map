@@ -151,10 +151,11 @@ async function run() {
 
   const searchService = new SearchService(CAMPUS_LOCATIONS);
   for (const exp of EXPECTED) {
+    const expectedSearchId = exp.id === 'unipolish' ? 'unipolis' : exp.id;
     const byShort = searchService.search(exp.shortName);
-    assert.equal(byShort[0]?.id, exp.id, `Search "${exp.shortName}" should rank ${exp.id} first`);
+    assert.equal(byShort[0]?.id, expectedSearchId, `Search "${exp.shortName}" should rank ${expectedSearchId} first`);
     const byKey = searchService.search(exp.searchKey);
-    assert.equal(byKey[0]?.id, exp.id, `Search "${exp.searchKey}" should rank ${exp.id} first`);
+    assert.equal(byKey[0]?.id, expectedSearchId, `Search "${exp.searchKey}" should rank ${expectedSearchId} first`);
   }
 
   for (const aliasCheck of [

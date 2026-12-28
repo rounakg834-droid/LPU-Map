@@ -229,11 +229,6 @@ export const CAMPUS_PANORAMA_REGISTRY: CampusPanoramaEntry[] = [
     'Awaiting verified Admission Block 360° panorama asset.'
   ),
   createPendingPanoramaSlot(
-    'unipolish',
-    'UniPolish',
-    'Awaiting verified UniPolish 360° panorama asset.'
-  ),
-  createPendingPanoramaSlot(
     'campus-food-court',
     'Food Court',
     'Awaiting verified Food Court 360° panorama asset.'
@@ -262,6 +257,23 @@ export const CAMPUS_PANORAMA_REGISTRY: CampusPanoramaEntry[] = [
 ];
 
 export const CAMPUS_PANORAMAS: CampusPanoramaEntry[] = CAMPUS_PANORAMA_REGISTRY;
+
+/**
+ * Legacy or typo POI ID aliases mapped strictly to their canonical POI ID
+ * so both canonical and aliased selections resolve to the same 360° panorama.
+ */
+export const PANORAMA_LOCATION_ALIASES: Record<string, string> = {
+  unipolish: 'unipolis',
+};
+
+export function resolveCanonicalPanoramaLocationId(
+  locationId: string | undefined | null
+): string | null {
+  if (!locationId) return null;
+  const trimmed = locationId.trim();
+  if (!trimmed) return null;
+  return PANORAMA_LOCATION_ALIASES[trimmed] || PANORAMA_LOCATION_ALIASES[trimmed.toLowerCase()] || trimmed;
+}
 
 function buildEntryIndex(
   registry: CampusPanoramaEntry[]
@@ -333,11 +345,12 @@ export function getPanoramaRegistryEntry(
   locationId: string | undefined | null,
   registry: CampusPanoramaEntry[] = CAMPUS_PANORAMA_REGISTRY
 ): CampusPanoramaEntry | null {
-  if (!locationId) return null;
+  const canonicalId = resolveCanonicalPanoramaLocationId(locationId);
+  if (!canonicalId) return null;
   if (registry === CAMPUS_PANORAMA_REGISTRY) {
-    return DEFAULT_PANORAMA_BY_LOCATION_ID.get(locationId) || null;
+    return DEFAULT_PANORAMA_BY_LOCATION_ID.get(canonicalId) || null;
   }
-  return buildEntryIndex(registry).get(locationId) || null;
+  return buildEntryIndex(registry).get(canonicalId) || null;
 }
 
 function resolveEmbedMethod(
@@ -358,8 +371,9 @@ export function getVerifiedPanoramaForLocation(
   registry: CampusPanoramaEntry[] = CAMPUS_PANORAMA_REGISTRY,
   preferredSceneId?: string
 ): VerifiedCampusPanorama | null {
-  if (!locationId) return null;
-  const entry = getPanoramaRegistryEntry(locationId, registry);
+  const canonicalId = resolveCanonicalPanoramaLocationId(locationId);
+  if (!canonicalId) return null;
+  const entry = getPanoramaRegistryEntry(canonicalId, registry);
   if (!entry || entry.status !== 'verified') {
     return null;
   }

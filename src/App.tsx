@@ -386,6 +386,10 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   const handleSelectLocation = useCallback(
     (loc: CampusLocation) => {
       if (isNavigating) return; // Do not switch place details during active navigation
+      const resolvedLoc =
+        loc.id === 'unipolish'
+          ? campusLocations.find((l) => l.id === 'unipolis') || loc
+          : loc;
       if (isPreviewing) {
         setIsPreviewing(false);
         setPreviewDestination(null);
@@ -394,11 +398,11 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       }
       setShowRouteAlternatives(false);
       setPanoramaLocation(null);
-      setSelectedLocation(loc);
+      setSelectedLocation(resolvedLoc);
       setSelectedEvent(null);
       setIsFollowing(false);
     },
-    [isNavigating, isPreviewing, setIsFollowing]
+    [isNavigating, isPreviewing, setIsFollowing, campusLocations]
   );
 
   const handleSelectEvent = useCallback(
