@@ -130,6 +130,28 @@ function run() {
   assert(sdmPano !== null, 'Expected shanti-devi-auditorium to resolve verified auditorium panorama');
   assert.strictEqual(sdmPano.embedUrl, 'https://iviewd.com/lpu2/?startscene=scene_6_auditorium');
 
+  // UniMall (Unicentre) verified multi-scene integration & coordinate preservation
+  const unimallLoc = locs.find((l) => l.id === 'unimall');
+  assert(unimallLoc, 'UniMall location record must remain present');
+  assert.strictEqual(unimallLoc.coordinates.lat, 31.255778910527578);
+  assert.strictEqual(unimallLoc.coordinates.lng, 75.7054849665519);
+  const unimallPano = getVerifiedPanoramaForLocation('unimall');
+  assert(unimallPano !== null, 'Expected unimall to resolve verified 360 panorama');
+  assert.strictEqual(unimallPano.scenes.length, 5, 'UniMall should expose 5 verified scenes');
+  assert.strictEqual(unimallPano.embedUrl, 'https://iviewd.com/lpu2/?startscene=scene_entrance_mall');
+  for (const sceneId of [
+    'scene_entrance_mall',
+    'scene_passage_mall',
+    'scene_aerial_view_front_mall',
+    'scene_mall_basemnet',
+    'scene_wills_smith',
+  ]) {
+    assert.strictEqual(
+      getVerifiedPanoramaForLocation('unimall', undefined, sceneId)?.embedUrl,
+      `https://iviewd.com/lpu2/?startscene=${sceneId}`
+    );
+  }
+
   // Assert EVERY existing block/location in CAMPUS_LOCATIONS has an explicit registry record
   const verifiedUrlOwners = new Map();
   for (const loc of locs) {
@@ -169,7 +191,6 @@ function run() {
   const preparedCanonicalIds = [
     'baldevraj-mittal-auditorium',
     'campus-block-26',
-    'unimall',
     'unihospital',
     'bh1',
     'bh5',

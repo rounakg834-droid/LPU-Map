@@ -327,6 +327,100 @@ export const CAMPUS_PANORAMA_REGISTRY: CampusPanoramaEntry[] = [
     ],
   },
 
+  {
+    locationId: 'unimall',
+    title: 'UniMall (Unicentre) — 360° Virtual Tour',
+    providerName: 'iviewd / Golden Globe Technologies',
+    status: 'verified',
+    scenes: [
+      {
+        sceneId: 'scene_entrance_mall',
+        sceneLabel: 'UniMall Atrium (Inside Unicentre)',
+        renderType: 'iframe',
+        mediaUrl: 'https://iviewd.com/lpu2/?startscene=scene_entrance_mall',
+        providerUrl: 'https://iviewd.com/lpu2/?startscene=scene_entrance_mall',
+        attribution: 'Virtual Tour: LPU / iviewd (Golden Globe Technologies)',
+        status: 'verified',
+        permissionLevel: 'public_embed_unconfirmed',
+        hasVerifiedPermission: false,
+        allowsPublicFraming: true,
+        supportsDrag: true,
+        supportsZoom: true,
+        accessNotes:
+          'Verified via Entrance_Mall.tiles ("Inside Unicentre") showing the multi-storey glass-skylight shopping mall atrium, escalators, WHSmith, Lovely Sweets, and Gym skywalk physically located at LPU UniMall (31.255779, 75.705485). Formal written permission pending.',
+        verifiedDate: '2026-12-28',
+      },
+      {
+        sceneId: 'scene_passage_mall',
+        sceneLabel: 'UniMall Entrance Plaza & Exterior',
+        renderType: 'iframe',
+        mediaUrl: 'https://iviewd.com/lpu2/?startscene=scene_passage_mall',
+        providerUrl: 'https://iviewd.com/lpu2/?startscene=scene_passage_mall',
+        attribution: 'Virtual Tour: LPU / iviewd (Golden Globe Technologies)',
+        status: 'verified',
+        permissionLevel: 'public_embed_unconfirmed',
+        hasVerifiedPermission: false,
+        allowsPublicFraming: true,
+        supportsDrag: true,
+        supportsZoom: true,
+        accessNotes:
+          'Verified via Passage_Mall.tiles standing directly beside UniMall curved facade at 31.255779, 75.705485, facing Block 13 (Division of Student Affairs) and Unipolis across the campus spine road. Formal written permission pending.',
+        verifiedDate: '2026-12-28',
+      },
+      {
+        sceneId: 'scene_aerial_view_front_mall',
+        sceneLabel: 'Aerial View UniMall (Unicentre)',
+        renderType: 'iframe',
+        mediaUrl: 'https://iviewd.com/lpu2/?startscene=scene_aerial_view_front_mall',
+        providerUrl: 'https://iviewd.com/lpu2/?startscene=scene_aerial_view_front_mall',
+        attribution: 'Virtual Tour: LPU / iviewd (Golden Globe Technologies)',
+        status: 'verified',
+        permissionLevel: 'public_embed_unconfirmed',
+        hasVerifiedPermission: false,
+        allowsPublicFraming: true,
+        supportsDrag: true,
+        supportsZoom: true,
+        accessNotes:
+          'Verified via Aerial_View_Front_Mall.tiles ("Aerial view - Unicentre") hovering above UniMall plaza/roundabout facing Block 13 and north campus. Formal written permission pending.',
+        verifiedDate: '2026-12-28',
+      },
+      {
+        sceneId: 'scene_mall_basemnet',
+        sceneLabel: 'Basement Floor (CCD & WHSmith)',
+        renderType: 'iframe',
+        mediaUrl: 'https://iviewd.com/lpu2/?startscene=scene_mall_basemnet',
+        providerUrl: 'https://iviewd.com/lpu2/?startscene=scene_mall_basemnet',
+        attribution: 'Virtual Tour: LPU / iviewd (Golden Globe Technologies)',
+        status: 'verified',
+        permissionLevel: 'public_embed_unconfirmed',
+        hasVerifiedPermission: false,
+        allowsPublicFraming: true,
+        supportsDrag: true,
+        supportsZoom: true,
+        accessNotes:
+          'Verified via Mall_Basemnet.tiles ("Cafe Coffee day and WH Smith") showing the lower-ground concourse inside UniMall. Formal written permission pending.',
+        verifiedDate: '2026-12-28',
+      },
+      {
+        sceneId: 'scene_wills_smith',
+        sceneLabel: 'WHSmith Store (Inside UniMall)',
+        renderType: 'iframe',
+        mediaUrl: 'https://iviewd.com/lpu2/?startscene=scene_wills_smith',
+        providerUrl: 'https://iviewd.com/lpu2/?startscene=scene_wills_smith',
+        attribution: 'Virtual Tour: LPU / iviewd (Golden Globe Technologies)',
+        status: 'verified',
+        permissionLevel: 'public_embed_unconfirmed',
+        hasVerifiedPermission: false,
+        allowsPublicFraming: true,
+        supportsDrag: true,
+        supportsZoom: true,
+        accessNotes:
+          'Verified via Wills_Smith.tiles ("WH Smith (Inside)") connected directly from the UniMall basement floor. Formal written permission pending.',
+        verifiedDate: '2026-12-28',
+      },
+    ],
+  },
+
   // =========================================================================
   // 3. VISIBLE MAP BLOCKS AWAITING MATCHING 360° PANORAMA CONTENT (PENDING)
   // =========================================================================
@@ -334,11 +428,6 @@ export const CAMPUS_PANORAMA_REGISTRY: CampusPanoramaEntry[] = [
     'baldevraj-mittal-auditorium',
     'Sh. Baldevraj Mittal Auditorium',
     'Awaiting verified 350-seat Baldev Raj Mittal Auditorium panorama (6_Auditorium shows the ~2,500-seat tiered hall).'
-  ),
-  createPendingPanoramaSlot(
-    'unimall',
-    'UniMall',
-    'No explicitly labelled UniMall panorama exists in iviewd.com/lpu2/ (tour labels show Unicentre scenes); awaiting confirmed UniMall imagery.'
   ),
   createPendingPanoramaSlot('block-25', 'Block 25', 'No numbered Block 25 scene published in iviewd.com/lpu2/.'),
   createPendingPanoramaSlot('campus-block-26', 'Block 26', 'No numbered Block 26 scene published in iviewd.com/lpu2/.'),
