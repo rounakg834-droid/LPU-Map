@@ -382,14 +382,17 @@ async function run() {
   assert.ok(switchWalkNoGps.primaryRoute.previewOriginNotice.includes('Preview from Main Gate 1'));
   assert.equal(switchWalkNoGps.primaryRoute.parkingArrival, undefined);
 
-  // 12. Walking, bike, wheelchair engine order remains unchanged
+  // 12. Walking & wheelchair keep Valhalla flow; intra-campus Bike uses campus graph while off-campus Bike keeps Valhalla
   valhallaCalls = 0;
   const walkValhalla = await router.calculateRouteOptions(sportsRoundabout, loc('unimall'), 'walking', 'valhalla');
   assert.equal(walkValhalla.primaryRoute.sourceEngine, 'valhalla');
   assert.equal(walkValhalla.primaryRoute.parkingArrival, undefined);
-  const bikeValhalla = await router.calculateRouteOptions(sportsRoundabout, loc('unimall'), 'bike', 'valhalla');
-  assert.equal(bikeValhalla.primaryRoute.sourceEngine, 'valhalla');
-  assert.equal(bikeValhalla.primaryRoute.parkingArrival, undefined);
+  const bikeIntra = await router.calculateRouteOptions(sportsRoundabout, loc('unimall'), 'bike', 'valhalla');
+  assert.equal(bikeIntra.primaryRoute.sourceEngine, 'campus_graph');
+  assert.equal(bikeIntra.primaryRoute.parkingArrival, undefined);
+  const bikeOffCampus = await router.calculateRouteOptions({ lat: 31.275, lng: 75.69 }, loc('unimall'), 'bike', 'valhalla');
+  assert.equal(bikeOffCampus.primaryRoute.sourceEngine, 'valhalla');
+  assert.equal(bikeOffCampus.primaryRoute.parkingArrival, undefined);
   const wcValhalla = await router.calculateRouteOptions(sportsRoundabout, loc('gate-1'), 'wheelchair', 'valhalla');
   assert.equal(wcValhalla.primaryRoute.status, 'unavailable');
   assert.equal(wcValhalla.primaryRoute.errorCode, 'NO_WHEELCHAIR_PATHWAY');

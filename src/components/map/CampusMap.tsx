@@ -1374,7 +1374,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         (Math.abs(roadAccessCoord.lat - destCoords.lat) > 1e-5 ||
           Math.abs(roadAccessCoord.lng - destCoords.lng) > 1e-5);
 
-      if (isEntrancePending && isSeparatedFromRoad && approachSource) {
+      if (!activeRoute.parkingArrival && isEntrancePending && isSeparatedFromRoad && approachSource) {
         // Approach guidance line between verified road access point and building POI
         approachSource.setData({
           type: 'FeatureCollection',
@@ -1393,14 +1393,18 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           ],
         });
 
-        // Road Access Point Pin
+        // Nearest Road / Path Access Pin
+        const accessLabel =
+          activeRoute.mode === 'walking' || activeRoute.mode === 'wheelchair'
+            ? 'Nearest Path Access'
+            : 'Nearest Road Access';
         const accessEl = document.createElement('div');
         accessEl.className = 'pointer-events-none select-none';
         accessEl.innerHTML = `
           <div class="relative flex flex-col items-center">
             <div class="px-2 py-0.5 rounded-full bg-amber-600 text-white font-bold text-[9px] shadow-md border border-white flex items-center gap-1">
               <svg class="w-2.5 h-2.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/></svg>
-              <span>Road Access Point</span>
+              <span>${accessLabel}</span>
             </div>
             <div class="w-0.5 h-2 bg-amber-600"></div>
           </div>

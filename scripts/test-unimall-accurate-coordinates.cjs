@@ -163,8 +163,11 @@ console.log('  ✓ Road connectivity status set to pending_verification awaiting
 
 // Visual separation in CampusMap:
 assert(campusMapSrc.includes('active-route-approach'), 'CampusMap must configure active-route-approach layer');
-assert(campusMapSrc.includes('Road Access Point'), 'CampusMap must display dedicated Road Access Point marker');
-console.log('  ✓ CampusMap renders distinct Road Access Point pin and dashed approach line to POI');
+assert(
+  campusMapSrc.includes('Nearest Road Access') && campusMapSrc.includes('Nearest Path Access'),
+  'CampusMap must display dedicated Nearest Road Access / Nearest Path Access marker'
+);
+console.log('  ✓ CampusMap renders distinct Nearest Road / Path Access pin and dashed approach line to POI');
 
 // 8. Building Footprint Alignment (Requirements 2, 4, 8)
 console.log('\nTEST 8: Building Footprint Alignment');

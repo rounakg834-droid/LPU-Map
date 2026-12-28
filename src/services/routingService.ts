@@ -672,6 +672,33 @@ export class RoutingService implements IRoutingService {
     return isArterial ? edge.distanceMeters * 1.35 : edge.distanceMeters * 1.18;
   }
 
+  /**
+   * Shared public vehicular roads usable by both Car and Bike (main, internal vehicle, service, hostel access).
+   * Excludes private/pedestrian-only corridors such as Way 1192260423, Way 1551038399, and pedestrian loops.
+   */
+  public isSharedVehicularRoadEdge(edge: CampusGraphEdge): boolean {
+    if (this.isDedicatedPedestrianEdge(edge)) return false;
+    if (edge.highwayType === 'steps') return false;
+    if (!edge.allowedModes.includes('car') || edge.isRestrictedVehicle) return false;
+    const cat = (edge.category || '').toLowerCase();
+    return (
+      cat === 'main_road' ||
+      cat === 'internal_vehicle' ||
+      cat === 'service' ||
+      cat === 'hostel_access'
+    );
+  }
+
+  /**
+   * Bike A* traversal cost: keeps 1.0x parity with Car on shared vehicular roads,
+   * while still allowing legitimate bike-permitted pedestrian spines/paths as fallback.
+   */
+  public getBikeEdgeWeight(edge: CampusGraphEdge): number {
+    return this.isSharedVehicularRoadEdge(edge)
+      ? edge.distanceMeters
+      : edge.distanceMeters * 1.25;
+  }
+
   private isEdgePermittedForMode(edge: CampusGraphEdge, mode: NavigationMode): boolean {
     if (!edge.allowedModes.includes(mode)) return false;
     if (mode === 'walking') {
@@ -774,7 +801,18 @@ export class RoutingService implements IRoutingService {
           if (!candidateNode) continue;
           const roundedDist = Math.round(distanceMeters);
           const existing = bestByNodeId.get(candidateNode.id);
-          if (!existing || roundedDist < existing.distanceMeters) {
+          const candPreferredBike =
+            mode === 'bike' && this.isSharedVehicularRoadEdge(edge) && roundedDist <= 45;
+          const existingPreferredBike =
+            mode === 'bike' &&
+            existing !== undefined &&
+            this.isSharedVehicularRoadEdge(existing.edge) &&
+            existing.distanceMeters <= 45;
+          const shouldReplace =
+            !existing ||
+            (candPreferredBike && !existingPreferredBike) ||
+            (candPreferredBike === existingPreferredBike && roundedDist < existing.distanceMeters);
+          if (shouldReplace) {
             bestByNodeId.set(candidateNode.id, {
               snappedPoint: proj,
               nearestNode: candidateNode,
@@ -799,6 +837,11 @@ export class RoutingService implements IRoutingService {
         const aPed = this.isDedicatedPedestrianEdge(a.edge) ? 0 : 1;
         const bPed = this.isDedicatedPedestrianEdge(b.edge) ? 0 : 1;
         if (aPed !== bPed) return aPed - bPed;
+      }
+      if (mode === 'bike') {
+        const aShared = this.isSharedVehicularRoadEdge(a.edge) && a.distanceMeters <= 45 ? 0 : 1;
+        const bShared = this.isSharedVehicularRoadEdge(b.edge) && b.distanceMeters <= 45 ? 0 : 1;
+        if (aShared !== bShared) return aShared - bShared;
       }
       return a.distanceMeters - b.distanceMeters;
     });
@@ -1205,7 +1248,12 @@ export class RoutingService implements IRoutingService {
         }
 
         // Calculate traversal cost prioritizing blue pedestrian paths, collision safety & alternative diversity
-        let edgeWeight = mode === 'walking' ? this.getWalkingEdgeWeight(edge) : edge.distanceMeters;
+        let edgeWeight =
+          mode === 'walking'
+            ? this.getWalkingEdgeWeight(edge)
+            : mode === 'bike'
+            ? this.getBikeEdgeWeight(edge)
+            : edge.distanceMeters;
         if (edge.buildingCollision?.collides) {
           continue; // Strictly avoid edges flagged as crossing building footprints
         }
@@ -1695,6 +1743,35 @@ export class RoutingService implements IRoutingService {
       if (blockedDestination) {
         const blockedPlan = await this.calculateCampusGraphRoute(origin, destination, mode);
         return { primaryRoute: blockedPlan, routes: [] };
+      }
+
+      const destCoord = destination.entranceCoordinates || destination.coordinates;
+      const isIntraCampus =
+        (!origin || this.isWithinCampus(origin)) &&
+        (!destCoord || this.isWithinCampus(destCoord));
+
+      // Use verified campus graph as primary engine for intra-campus Bike routing
+      // so Bike follows shared vehicular corridors and one-way restrictions aligned with Car.
+      if (mode === 'bike' && isIntraCampus) {
+        const bikeGraphRoutes = await this.findCampusGraphRouteAlternatives(
+          origin,
+          destination,
+          'bike',
+          maxOptions
+        );
+        if (bikeGraphRoutes.length > 0 && bikeGraphRoutes[0].status === 'available') {
+          const annotated = this.assignRouteCorridorDescriptions(bikeGraphRoutes, landmarks);
+          return { primaryRoute: annotated[0], routes: annotated };
+        }
+        const bikePlan = bikeGraphRoutes[0];
+        if (
+          bikePlan &&
+          (bikePlan.errorCode === 'ROAD_CLOSURE' ||
+            bikePlan.errorCode === 'BUILDING_COLLISION' ||
+            bikePlan.errorCode === 'NO_PERMITTED_PATHWAY')
+        ) {
+          return { primaryRoute: bikePlan, routes: [] };
+        }
       }
 
       options?.onPhaseChange?.('searching');
@@ -2833,6 +2910,20 @@ export class RoutingService implements IRoutingService {
       destPool.push({ node: fallbackDestNode, snap: null });
     }
 
+    const bikeSharedDestNodeIds =
+      mode === 'bike'
+        ? new Set(
+            destSnapCandidates
+              .filter((s) => this.isSharedVehicularRoadEdge(s.edge) && s.distanceMeters <= 45)
+              .map((s) => s.nearestNode.id)
+          )
+        : new Set<string>();
+    const filteredBikeDestPool =
+      mode === 'bike' && bikeSharedDestNodeIds.size > 0
+        ? destPool.filter((p) => bikeSharedDestNodeIds.has(p.node.id))
+        : [];
+    const activeDestPool = filteredBikeDestPool.length > 0 ? filteredBikeDestPool : destPool;
+
     const startNode = startPool[0]?.node || null;
     const destNode = destPool[0]?.node || null;
 
@@ -3128,7 +3219,17 @@ export class RoutingService implements IRoutingService {
 
     const effectiveDestCandidates = fixedParkingTargetId
       ? [{ node: this.graph.nodes[fixedParkingTargetId] || destNode, snap: null }]
-      : destPool;
+      : activeDestPool;
+
+    const bikeSharedStartNodeIds =
+      mode === 'bike'
+        ? new Set(
+            startSnapCandidates
+              .filter((s) => this.isSharedVehicularRoadEdge(s.edge) && s.distanceMeters <= 45)
+              .map((s) => s.nearestNode.id)
+          )
+        : new Set<string>();
+    const hasSharedBikeStart = bikeSharedStartNodeIds.size > 0;
 
     // Multi-candidate recovery search: try ordered connected (start, dest) pairs and collision bypasses
     const candidatePairs: Array<{
@@ -3152,10 +3253,12 @@ export class RoutingService implements IRoutingService {
         const sameNodePenalty =
           directSeparation > 35 && startCand.node.id === destCand.node.id ? 250 : 0;
         const distPenalty = (startCand.snap?.distanceMeters ?? 60) + (destCand.snap?.distanceMeters ?? 60);
+        const sharedStartPenalty =
+          hasSharedBikeStart && !bikeSharedStartNodeIds.has(startCand.node.id) ? 500 : 0;
         candidatePairs.push({
           startCand,
           destCand,
-          score: compPenalty + sameNodePenalty + distPenalty,
+          score: compPenalty + sameNodePenalty + sharedStartPenalty + distPenalty,
         });
       }
     }

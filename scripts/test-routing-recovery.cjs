@@ -236,8 +236,8 @@ async function run() {
       assert.ok(plan.pathCoordinates.length >= 2, `${label} (${mode}) must return valid geometry`);
       assert.ok(plan.instructions.length >= 2, `${label} (${mode}) must return turn-by-turn steps`);
       assert.equal(routeQualityService.validateRouteGeometry(plan).isValid, true, `${label} (${mode}) must have 0 building collisions`);
-      if (mode === 'car') {
-        assert.ok(phases.includes('searching') && !phases.includes('fallback'), `${label} (${mode}) must use campus graph directly without Valhalla fallback`);
+      if (mode === 'car' || mode === 'bike') {
+        assert.ok(phases.includes('searching') && !phases.includes('fallback'), `${label} (${mode}) must use campus graph directly for intra-campus routing without Valhalla fallback`);
       } else {
         assert.ok(phases.includes('searching') && phases.includes('fallback'), `${label} (${mode}) should report searching & fallback phases`);
       }
