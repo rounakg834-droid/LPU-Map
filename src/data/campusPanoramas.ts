@@ -1,11 +1,12 @@
 /**
- * Reusable 360-degree virtual tour panorama registry for LPU Smart Campus Navigator.
+ * Complete Campus 360-degree virtual tour panorama registry for LPU Smart Campus Navigator.
  *
  * Registry policy:
- * - Key entries strictly by existing canonical location IDs (never rename or merge IDs).
- * - Never reuse the Main Gate URL for another campus location.
- * - Never fabricate panorama URLs, scene IDs, or images for unverified locations.
- * - Only locations with a `verified` status and permitted media source expose 360° View.
+ * - Every mapped campus block & landmark has an explicit registry record keyed by its canonical ID.
+ * - Protected working panoramas (Main Gate, Central Library, Sports Complex, Unipolis) stay intact.
+ * - Scenes are attached only when building identity and direct ?startscene= URLs are verified.
+ * - Never reuse Main Gate or Unipolis URLs across other blocks, never map generic Hostel/Apartment
+ *   rooms to numbered hostels, and never fabricate URLs for pending blocks.
  * - Never claim official embed permission unless verified (`hasVerifiedPermission: true`).
  */
 
@@ -87,10 +88,14 @@ function createPendingPanoramaSlot(
 }
 
 /**
- * Authoritative campus 360° panorama registry indexed by existing canonical location IDs.
- * Only locations with verified, non-empty, permitted scenes activate in UI.
+ * Authoritative campus 360° panorama registry covering every mapped block & landmark
+ * in CAMPUS_LOCATIONS / CUSTOM_CAMPUS_BUILDINGS (except legacy alias 'unipolish', which
+ * resolves cleanly to canonical 'unipolis' via PANORAMA_LOCATION_ALIASES).
  */
 export const CAMPUS_PANORAMA_REGISTRY: CampusPanoramaEntry[] = [
+  // =========================================================================
+  // 1. PROTECTED WORKING PANORAMAS (DO NOT MODIFY URLS / SCENE IDS / MAPPINGS)
+  // =========================================================================
   {
     locationId: 'lpu-main-gate',
     title: 'LPU Main Gate — 360° Aerial Virtual Tour',
@@ -116,7 +121,6 @@ export const CAMPUS_PANORAMA_REGISTRY: CampusPanoramaEntry[] = [
       },
     ],
   },
-
   {
     locationId: 'central-library',
     title: 'Central Library — 360° Virtual Tour',
@@ -193,67 +197,212 @@ export const CAMPUS_PANORAMA_REGISTRY: CampusPanoramaEntry[] = [
     ],
   },
 
-  // --- Prepared canonical campus location slots (no unverified/invented URLs) ---
+  // =========================================================================
+  // 2. ADDITIONAL VERIFIED BLOCKS WITH GENUINE MATCHING IVIEWD SCENES
+  // =========================================================================
+  {
+    locationId: 'admission-block',
+    title: 'Admission Block — 360° Virtual Tour',
+    providerName: 'iviewd / Golden Globe Technologies',
+    status: 'verified',
+    scenes: [
+      {
+        sceneId: 'scene_4_admission_block',
+        sceneLabel: 'Admission Block Atrium',
+        renderType: 'iframe',
+        mediaUrl: 'https://iviewd.com/lpu2/?startscene=scene_4_admission_block',
+        providerUrl: 'https://iviewd.com/lpu2/?startscene=scene_4_admission_block',
+        attribution: 'Virtual Tour: LPU / iviewd (Golden Globe Technologies)',
+        status: 'verified',
+        permissionLevel: 'public_embed_unconfirmed',
+        hasVerifiedPermission: false,
+        allowsPublicFraming: true,
+        supportsDrag: true,
+        supportsZoom: true,
+        accessNotes:
+          'Verified via public 4_Admission_Block.tiles thumbnail and direct ?startscene=scene_4_admission_block runtime check showing Admission Block escalators atrium. Public embed without X-Frame-Options/CSP block; formal written permission pending.',
+        verifiedDate: '2026-12-28',
+      },
+      {
+        sceneId: 'scene_aerial_view_3',
+        sceneLabel: 'Aerial View Admission Block',
+        renderType: 'iframe',
+        mediaUrl: 'https://iviewd.com/lpu2/?startscene=scene_aerial_view_3',
+        providerUrl: 'https://iviewd.com/lpu2/?startscene=scene_aerial_view_3',
+        attribution: 'Virtual Tour: LPU / iviewd (Golden Globe Technologies)',
+        status: 'verified',
+        permissionLevel: 'public_embed_unconfirmed',
+        hasVerifiedPermission: false,
+        allowsPublicFraming: true,
+        supportsDrag: true,
+        supportsZoom: true,
+        accessNotes:
+          'Verified via public Aerial_View_3.tiles thumbnail labelled "Aerial View Admission Block". Public embed without X-Frame-Options/CSP block; formal written permission pending.',
+        verifiedDate: '2026-12-28',
+      },
+      {
+        sceneId: 'scene_3_reception',
+        sceneLabel: 'Admission Block Reception',
+        renderType: 'iframe',
+        mediaUrl: 'https://iviewd.com/lpu2/?startscene=scene_3_reception',
+        providerUrl: 'https://iviewd.com/lpu2/?startscene=scene_3_reception',
+        attribution: 'Virtual Tour: LPU / iviewd (Golden Globe Technologies)',
+        status: 'verified',
+        permissionLevel: 'public_embed_unconfirmed',
+        hasVerifiedPermission: false,
+        allowsPublicFraming: true,
+        supportsDrag: true,
+        supportsZoom: true,
+        accessNotes:
+          'Verified via public 3_Reception.tiles thumbnail in Admission Block sequence. Public embed without X-Frame-Options/CSP block; formal written permission pending.',
+        verifiedDate: '2026-12-28',
+      },
+    ],
+  },
+  {
+    locationId: 'uni-health-center',
+    title: 'Uni Health Center — 360° Virtual Tour',
+    providerName: 'iviewd / Golden Globe Technologies',
+    status: 'verified',
+    scenes: [
+      {
+        sceneId: 'scene_hospital_1',
+        sceneLabel: 'Medical Centre & OPD Reception',
+        renderType: 'iframe',
+        mediaUrl: 'https://iviewd.com/lpu2/?startscene=scene_hospital_1',
+        providerUrl: 'https://iviewd.com/lpu2/?startscene=scene_hospital_1',
+        attribution: 'Virtual Tour: LPU / iviewd (Golden Globe Technologies)',
+        status: 'verified',
+        permissionLevel: 'public_embed_unconfirmed',
+        hasVerifiedPermission: false,
+        allowsPublicFraming: true,
+        supportsDrag: true,
+        supportsZoom: true,
+        accessNotes:
+          'Verified via public Hospital_1.tiles thumbnail labelled "Medical Centre" in LPU tour (showing outpatient reception & ward beds in Block 3 northern gate sector). Formal written permission pending.',
+        verifiedDate: '2026-12-28',
+      },
+      {
+        sceneId: 'scene_hospital_2',
+        sceneLabel: 'Physiotherapy Lab',
+        renderType: 'iframe',
+        mediaUrl: 'https://iviewd.com/lpu2/?startscene=scene_hospital_2',
+        providerUrl: 'https://iviewd.com/lpu2/?startscene=scene_hospital_2',
+        attribution: 'Virtual Tour: LPU / iviewd (Golden Globe Technologies)',
+        status: 'verified',
+        permissionLevel: 'public_embed_unconfirmed',
+        hasVerifiedPermission: false,
+        allowsPublicFraming: true,
+        supportsDrag: true,
+        supportsZoom: true,
+        accessNotes:
+          'Verified via public Hospital_2.tiles thumbnail labelled "Physiotherapy Lab", directly linked from Medical Centre scene_hospital_1. Formal written permission pending.',
+        verifiedDate: '2026-12-28',
+      },
+    ],
+  },
+  {
+    locationId: 'shanti-devi-auditorium',
+    title: 'Shanti Devi Mittal Auditorium — 360° Virtual Tour',
+    providerName: 'iviewd / Golden Globe Technologies',
+    status: 'verified',
+    scenes: [
+      {
+        sceneId: 'scene_6_auditorium',
+        sceneLabel: 'Shanti Devi Mittal Indoor Auditorium',
+        renderType: 'iframe',
+        mediaUrl: 'https://iviewd.com/lpu2/?startscene=scene_6_auditorium',
+        providerUrl: 'https://iviewd.com/lpu2/?startscene=scene_6_auditorium',
+        attribution: 'Virtual Tour: LPU / iviewd (Golden Globe Technologies)',
+        status: 'verified',
+        permissionLevel: 'public_embed_unconfirmed',
+        hasVerifiedPermission: false,
+        allowsPublicFraming: true,
+        supportsDrag: true,
+        supportsZoom: true,
+        accessNotes:
+          'Verified via public 6_Auditorium.tiles thumbnail showing LPU multi-tier large indoor theater auditorium (Shanti Devi Mittal Auditorium). Formal written permission pending.',
+        verifiedDate: '2026-12-28',
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 3. VISIBLE MAP BLOCKS AWAITING MATCHING 360° PANORAMA CONTENT (PENDING)
+  // =========================================================================
   createPendingPanoramaSlot(
-    'campus-block-26',
-    'Block 26',
-    'Canonical Block 26 slot awaiting verified scene URL or owned 360° panorama asset.'
+    'baldevraj-mittal-auditorium',
+    'Sh. Baldevraj Mittal Auditorium',
+    'Awaiting verified 350-seat Baldev Raj Mittal Auditorium panorama (6_Auditorium shows the ~2,500-seat tiered hall).'
   ),
   createPendingPanoramaSlot(
     'unimall',
     'UniMall',
-    'Canonical UniMall slot awaiting verified UniMall scene URL or owned 360° panorama asset.'
+    'No explicitly labelled UniMall panorama exists in iviewd.com/lpu2/ (tour labels show Unicentre scenes); awaiting confirmed UniMall imagery.'
   ),
-  createPendingPanoramaSlot(
-    'uni-health-center',
-    'Uni Health Center',
-    'Canonical Uni Health Center slot awaiting verified medical center 360° panorama asset.'
-  ),
-  createPendingPanoramaSlot(
-    'unihospital',
-    'UniHospital & Campus Health Clinic',
-    'Canonical UniHospital slot preserved separately awaiting verified 360° panorama asset.'
-  ),
-  // Hostels (canonical approved IDs; generic Apartment Room scene is never mapped to specific hostels)
-  createPendingPanoramaSlot('bh1', 'BH1', 'Awaiting verified hostel 360° panorama asset.'),
-  createPendingPanoramaSlot('bh5', 'BH5', 'Awaiting verified hostel 360° panorama asset.'),
-  createPendingPanoramaSlot('bh6', 'BH6', 'Awaiting verified hostel 360° panorama asset.'),
-  createPendingPanoramaSlot('bh11', 'BH11', 'Awaiting verified hostel 360° panorama asset.'),
-  createPendingPanoramaSlot('bh12', 'BH12', 'Awaiting verified hostel 360° panorama asset.'),
-  createPendingPanoramaSlot('bh13', 'BH13', 'Awaiting verified hostel 360° panorama asset.'),
-  createPendingPanoramaSlot('gh7', 'GH7', 'Awaiting verified hostel 360° panorama asset.'),
-  // Other key campus buildings & hubs
-  createPendingPanoramaSlot(
-    'admission-block',
-    'Admission Block',
-    'Awaiting verified Admission Block 360° panorama asset.'
-  ),
-  createPendingPanoramaSlot(
-    'campus-food-court',
-    'Food Court',
-    'Awaiting verified Food Court 360° panorama asset.'
-  ),
-  createPendingPanoramaSlot(
-    'robo-park',
-    'Robo Park LPU',
-    'Awaiting verified Robo Park 360° panorama asset.'
-  ),
-  createPendingPanoramaSlot(
-    'baldevraj-mittal-auditorium',
-    'Baldev Raj Mittal Auditorium',
-    'Awaiting verified Auditorium 360° panorama asset.'
-  ),
-  createPendingPanoramaSlot('block-25', 'Block 25', 'Awaiting verified Block 25 360° asset.'),
-  createPendingPanoramaSlot('campus-block-27', 'Block 27', 'Awaiting verified Block 27 360° asset.'),
-  createPendingPanoramaSlot('block-28', 'Block 28', 'Awaiting verified Block 28 360° asset.'),
-  createPendingPanoramaSlot('block-29', 'Block 29', 'Awaiting verified Block 29 360° asset.'),
-  createPendingPanoramaSlot('campus-block-41', 'Block 41', 'Awaiting verified Block 41 360° asset.'),
-  createPendingPanoramaSlot('campus-block-42', 'Block 42', 'Awaiting verified Block 42 360° asset.'),
-  createPendingPanoramaSlot('campus-block-43', 'Block 43', 'Awaiting verified Block 43 360° asset.'),
-  createPendingPanoramaSlot('campus-block-44', 'Block 44', 'Awaiting verified Block 44 360° asset.'),
-  createPendingPanoramaSlot('block-55', 'Block 55', 'Awaiting verified Block 55 360° asset.'),
-  createPendingPanoramaSlot('block-56', 'Block 56', 'Awaiting verified Block 56 360° asset.'),
-  createPendingPanoramaSlot('block-57', 'Block 57', 'Awaiting verified Block 57 360° asset.'),
+  createPendingPanoramaSlot('block-25', 'Block 25', 'No numbered Block 25 scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('campus-block-26', 'Block 26', 'No numbered Block 26 scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('campus-block-27', 'Block 27', 'No numbered Block 27 scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('block-28', 'Block 28', 'No numbered Block 28 scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('block-29', 'Block 29', 'No numbered Block 29 scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('campus-block-41', 'Lovely Bake Studio (Block 41)', 'No numbered Block 41 / Lovely Bake Studio scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('campus-block-42', 'Block 42', 'No numbered Block 42 scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('campus-block-43', 'Block 43', 'No numbered Block 43 scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('campus-block-44', 'Block 44', 'No numbered Block 44 scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('block-55', 'Block 55', 'No numbered Block 55 scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('block-55a', 'Block 55A', 'No numbered Block 55A scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('block-56', 'Block 56', 'No numbered Block 56 scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('block-56a', 'Block 56A', 'No numbered Block 56A scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('block-57', 'Block 57', 'No numbered Block 57 scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('lpu-helipad', 'LPU Helipad', 'No LPU Helipad scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('robo-park', 'Robo Park LPU', 'No Robo Park LPU scene published in iviewd.com/lpu2/.'),
+  createPendingPanoramaSlot('campus-food-court', 'Food Court', 'Food_Zone depicts Eating Kiosks LIT near Unicentre rather than Block 41 Food Court; awaiting Food Court imagery.'),
+  // Hostels (generic Hostel_Room / Hostel_Room_3_Sitter scenes are never assigned to specific hostels)
+  createPendingPanoramaSlot('bh1', 'BH1', 'No block-specific BH1 scene published; generic Hostel/Apartment room is excluded.'),
+  createPendingPanoramaSlot('bh5', 'BH5', 'No block-specific BH5 scene published; generic Hostel/Apartment room is excluded.'),
+  createPendingPanoramaSlot('bh6', 'BH6', 'No block-specific BH6 scene published; generic Hostel/Apartment room is excluded.'),
+  createPendingPanoramaSlot('bh11', 'BH11', 'No block-specific BH11 scene published; generic Hostel/Apartment room is excluded.'),
+  createPendingPanoramaSlot('bh12', 'BH12', 'No block-specific BH12 scene published; generic Hostel/Apartment room is excluded.'),
+  createPendingPanoramaSlot('bh13', 'BH13', 'No block-specific BH13 scene published; generic Hostel/Apartment room is excluded.'),
+  createPendingPanoramaSlot('gh7', 'GH7', 'No block-specific GH7 scene published; generic Hostel/Apartment room is excluded.'),
+
+  // =========================================================================
+  // 4. REMAINING CAMPUS_LOCATIONS BLOCKS & LANDMARKS (EXPLICIT REGISTRY SLOTS)
+  // =========================================================================
+  createPendingPanoramaSlot('block-34', 'Block 34', 'Awaiting verified Block 34 exterior/interior 360° asset.'),
+  createPendingPanoramaSlot('block-36', 'Block 36', 'Awaiting verified Block 36 360° asset.'),
+  createPendingPanoramaSlot('block-38', 'Block 38', 'Awaiting verified Block 38 360° asset.'),
+  createPendingPanoramaSlot('block-25-28', 'Block 25-28 (Mittal School of Business)', 'Awaiting verified Block 25-28 complex 360° asset.'),
+  createPendingPanoramaSlot('block-26', 'Block 26 (Wing)', 'Awaiting verified Block 26 wing 360° asset.'),
+  createPendingPanoramaSlot('block-27', 'Block 27 (Wing)', 'Awaiting verified Block 27 wing 360° asset.'),
+  createPendingPanoramaSlot('block-55-56', 'Block 55-56', 'Awaiting verified Block 55-56 360° asset.'),
+  createPendingPanoramaSlot('block-13', 'Block 13', 'Awaiting verified Block 13 360° asset.'),
+  createPendingPanoramaSlot('block-30-admin', 'Block 30 Admin', 'Awaiting separate verified Block 30 Admin 360° asset.'),
+  createPendingPanoramaSlot('gate-1', 'Gate 1 (Archived)', 'Archived node; Main Gate 360° is mapped exclusively to lpu-main-gate.'),
+  createPendingPanoramaSlot('gate-2', 'Gate 2', 'Awaiting standalone Gate 2 360° asset.'),
+  createPendingPanoramaSlot('gate-3', 'Gate 3', 'Awaiting standalone Gate 3 360° asset.'),
+  createPendingPanoramaSlot('unihospital', 'UniHospital & Campus Health Clinic', 'Canonical UniHospital slot awaiting standalone verified 360° asset (Hospital_1 mapped exclusively to uni-health-center).'),
+  createPendingPanoramaSlot('sports-complex', 'Baldev Raj Mittal Indoor Sports Complex', 'Sports Complex Swimming Pool 360° is mapped exclusively to canonical campus-sports-complex.'),
+  createPendingPanoramaSlot('cricket-stadium', 'LPU Cricket & Athletics Stadium Ground', 'Awaiting verified Cricket Stadium 360° asset.'),
+  createPendingPanoramaSlot('bh-1', 'Boys Hostel 1 (BH-1)', 'Awaiting verified BH-1 360° asset.'),
+  createPendingPanoramaSlot('bh-2', 'Boys Hostel 2 (BH-2)', 'Awaiting verified BH-2 360° asset.'),
+  createPendingPanoramaSlot('bh-3', 'Boys Hostel 3 (BH-3)', 'Awaiting verified BH-3 360° asset.'),
+  createPendingPanoramaSlot('bh-4', 'Boys Hostel 4 (BH-4)', 'Awaiting verified BH-4 360° asset.'),
+  createPendingPanoramaSlot('bh-5', 'Boys Hostel 5 (BH-5)', 'Awaiting verified BH-5 360° asset.'),
+  createPendingPanoramaSlot('bh-6', 'Boys Hostel 6 (BH-6)', 'Awaiting verified BH-6 360° asset.'),
+  createPendingPanoramaSlot('bh-7', 'Boys Hostel 7 (BH-7)', 'Awaiting verified BH-7 360° asset.'),
+  createPendingPanoramaSlot('bh-8', 'Boys Hostel 8 (BH-8)', 'Awaiting verified BH-8 360° asset.'),
+  createPendingPanoramaSlot('building-41', 'Building 41 (Boys Apartment)', 'Awaiting verified Building 41 360° asset.'),
+  createPendingPanoramaSlot('gh-1', 'Girls Hostel 1 (GH-1)', 'Awaiting verified GH-1 360° asset.'),
+  createPendingPanoramaSlot('gh-2', 'Girls Hostel 2 (GH-2)', 'Awaiting verified GH-2 360° asset.'),
+  createPendingPanoramaSlot('gh-3', 'Girls Hostel 3 (GH-3)', 'Awaiting verified GH-3 360° asset.'),
+  createPendingPanoramaSlot('gh-4', 'Girls Hostel 4 (GH-4)', 'Awaiting verified GH-4 360° asset.'),
+  createPendingPanoramaSlot('gh-5', 'Girls Hostel 5 (GH-5)', 'Awaiting verified GH-5 360° asset.'),
+  createPendingPanoramaSlot('gh-6', 'Girls Hostel 6 (GH-6)', 'Awaiting verified GH-6 360° asset.'),
+  createPendingPanoramaSlot('unimall-food-court', 'UniMall Food Court & Food Street', 'Awaiting verified UniMall Food Court 360° asset.'),
+  createPendingPanoramaSlot('block-34-kiosk-cluster', 'Block 34 Refreshment Kiosks', 'Awaiting verified Block 34 Kiosks 360° asset.'),
+  createPendingPanoramaSlot('main-gate-parking', 'Main Gate 1 Parking', 'Awaiting verified Main Gate Parking 360° asset.'),
+  createPendingPanoramaSlot('unimall-parking', 'UniMall Parking Area', 'Awaiting verified UniMall Parking 360° asset.'),
 ];
 
 export const CAMPUS_PANORAMAS: CampusPanoramaEntry[] = CAMPUS_PANORAMA_REGISTRY;

@@ -103,6 +103,56 @@ function run() {
   const centralLibLoc = locs.find((l) => l.id === 'central-library');
   assert(centralLibLoc, 'Central Library location record must remain intact');
 
+  // Additional verified campus blocks integrated from iviewd.com/lpu2/
+  const admissionPano = getVerifiedPanoramaForLocation('admission-block');
+  assert(admissionPano !== null, 'Expected admission-block to resolve verified panorama');
+  assert.strictEqual(admissionPano.scenes.length, 3, 'Admission Block should expose 3 verified scenes');
+  assert.strictEqual(admissionPano.embedUrl, 'https://iviewd.com/lpu2/?startscene=scene_4_admission_block');
+  assert.strictEqual(
+    getVerifiedPanoramaForLocation('admission-block', undefined, 'scene_aerial_view_3')?.embedUrl,
+    'https://iviewd.com/lpu2/?startscene=scene_aerial_view_3'
+  );
+  assert.strictEqual(
+    getVerifiedPanoramaForLocation('admission-block', undefined, 'scene_3_reception')?.embedUrl,
+    'https://iviewd.com/lpu2/?startscene=scene_3_reception'
+  );
+
+  const healthCenterPano = getVerifiedPanoramaForLocation('uni-health-center');
+  assert(healthCenterPano !== null, 'Expected uni-health-center to resolve verified panorama');
+  assert.strictEqual(healthCenterPano.scenes.length, 2, 'Uni Health Center should expose Medical Centre + Physiotherapy Lab');
+  assert.strictEqual(healthCenterPano.embedUrl, 'https://iviewd.com/lpu2/?startscene=scene_hospital_1');
+  assert.strictEqual(
+    getVerifiedPanoramaForLocation('uni-health-center', undefined, 'scene_hospital_2')?.embedUrl,
+    'https://iviewd.com/lpu2/?startscene=scene_hospital_2'
+  );
+
+  const sdmPano = getVerifiedPanoramaForLocation('shanti-devi-auditorium');
+  assert(sdmPano !== null, 'Expected shanti-devi-auditorium to resolve verified auditorium panorama');
+  assert.strictEqual(sdmPano.embedUrl, 'https://iviewd.com/lpu2/?startscene=scene_6_auditorium');
+
+  // Assert EVERY existing block/location in CAMPUS_LOCATIONS has an explicit registry record
+  const verifiedUrlOwners = new Map();
+  for (const loc of locs) {
+    const regEntry = getPanoramaRegistryEntry(loc.id);
+    assert(regEntry !== null, `Every mapped block/location (${loc.id}) must have a panorama registry record`);
+    const resolved = getVerifiedPanoramaForLocation(loc.id);
+    if (resolved) {
+      assert.strictEqual(resolved.permissionLevel, 'public_embed_unconfirmed');
+      assert.strictEqual(resolved.hasVerifiedPermission, false);
+      for (const s of resolved.scenes) {
+        const prevOwner = verifiedUrlOwners.get(s.mediaUrl);
+        assert(
+          !prevOwner || prevOwner === resolved.locationId,
+          `URL ${s.mediaUrl} must not be shared across distinct canonical POIs (${prevOwner} vs ${resolved.locationId})`
+        );
+        verifiedUrlOwners.set(s.mediaUrl, resolved.locationId);
+      }
+    } else {
+      assert.strictEqual(regEntry.status, 'pending');
+      assert.deepStrictEqual(regEntry.scenes, []);
+    }
+  }
+
   for (const other of CAMPUS_PANORAMA_REGISTRY) {
     if (other.locationId !== 'unipolis') {
       for (const s of other.scenes) {
@@ -117,9 +167,9 @@ function run() {
 
   // 2. Canonical slots prepared without verified content (no ID merging/renaming, no fake URLs, no Main Gate/Apartment reuse)
   const preparedCanonicalIds = [
+    'baldevraj-mittal-auditorium',
     'campus-block-26',
     'unimall',
-    'uni-health-center',
     'unihospital',
     'bh1',
     'bh5',
@@ -128,10 +178,22 @@ function run() {
     'bh12',
     'bh13',
     'gh7',
-    'admission-block',
+    'block-25',
+    'campus-block-27',
+    'block-28',
+    'block-29',
+    'campus-block-41',
+    'campus-block-42',
+    'campus-block-43',
+    'campus-block-44',
+    'block-55',
+    'block-55a',
+    'block-56',
+    'block-56a',
+    'block-57',
+    'lpu-helipad',
     'campus-food-court',
     'robo-park',
-    'baldevraj-mittal-auditorium',
   ];
 
   for (const id of preparedCanonicalIds) {
