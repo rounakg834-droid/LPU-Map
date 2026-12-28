@@ -67,6 +67,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   const [isMuted, setIsMuted] = useState<boolean>(() => voiceNavigationService.getIsMuted());
   const [isNorthUp, setIsNorthUp] = useState<boolean>(false);
   const [hasArrived, setHasArrived] = useState<boolean>(false);
+  const [hasArrivedAtParking, setHasArrivedAtParking] = useState<boolean>(false);
   const [activeRoute, setActiveRoute] = useState<RoutePlan | null>(null);
   const [routeOptions, setRouteOptions] = useState<RoutePlan[]>([]);
   const [selectedRouteIndex, setSelectedRouteIndex] = useState<number>(0);
@@ -626,8 +627,25 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       setPreviewDestination(null);
       setIsPreviewLoading(false);
       setRouteSearchPhase('idle');
+      const liveCoord = {
+        lat: position.coords.latitude,
+        lng: position.coords.longitude,
+      };
+      const initialArrival = routingService.evaluateRouteArrival(
+        plan,
+        liveCoord,
+        position.coords.accuracy
+      );
+      const arrivedDestNow = Boolean(
+        !plan.parkingArrival && (plan.isAlreadyAtDestination || initialArrival.hasArrivedAtDestination)
+      );
+      const arrivedParkingNow = Boolean(
+        plan.parkingArrival && initialArrival.hasArrivedAtParking
+      );
+
       setIsPaused(false);
-      setHasArrived(Boolean(plan.isAlreadyAtDestination));
+      setHasArrived(arrivedDestNow);
+      setHasArrivedAtParking(arrivedParkingNow);
       setSelectedLocation(null);
       setSelectedEvent(null);
       setIsFollowing(true);
@@ -637,12 +655,21 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       // Preserve active 2D or 3D map mode cleanly during live navigation
       // Spoken departure guidance
       voiceNavigationService.resetNavigationState();
-      voiceNavigationService.announceDeparture(plan.instructions?.[0]);
+      const destLabel = plan.destination.shortName || plan.destination.name;
+      if (arrivedParkingNow && plan.parkingArrival) {
+        voiceNavigationService.announceArrival(
+          `${plan.parkingArrival.name}. Walk to ${destLabel}`
+        );
+      } else {
+        voiceNavigationService.announceDeparture(plan.instructions?.[0]);
+      }
 
       showToast(
-        plan.isAlreadyAtDestination
-          ? `You are already at ${plan.destination.shortName || plan.destination.name}!`
-          : `Navigation started to ${plan.destination.shortName || plan.destination.name}`,
+        arrivedParkingNow && plan.parkingArrival
+          ? `Arrived at ${plan.parkingArrival.name}. Walk to ${destLabel}.`
+          : arrivedDestNow
+          ? `You are already at ${destLabel}!`
+          : `Navigation started to ${destLabel}`,
         'success'
       );
     },
@@ -659,6 +686,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     setPreviewDestination(null);
     setIsNavigatingToFriend(false);
     setHasArrived(false);
+    setHasArrivedAtParking(false);
     setActiveRoute(null);
     setRouteOptions([]);
     setSelectedRouteIndex(0);
@@ -718,19 +746,34 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
       setShowRouteAlternatives(true);
       if (!previewDestination) return;
 
-      // Clear old preview route options when switching mode
-      setActiveRoute((prev) => {
-        if (prev?.status === 'available' && prev.destination.id === previewDestination.id && prev.mode === newMode) {
-          return prev;
-        }
+      const isSameModeRoute =
+        activeRoute?.status === 'available' &&
+        activeRoute.destination.id === previewDestination.id &&
+        activeRoute.mode === newMode;
+
+      // Clear stale mode route & parking metadata immediately when switching transit modes
+      if (!isSameModeRoute) {
+        preferredCorridorRef.current = null;
         setRouteOptions([]);
         setSelectedRouteIndex(0);
-        return null;
-      });
+        setActiveRoute(null);
+      }
+
+      if (!userCoords && (geoStatus === 'idle' || geoStatus === 'prompt')) {
+        requestSinglePosition();
+      }
 
       await requestPreviewRoute(userCoords, previewDestination, newMode, activeRoutingEngine);
     },
-    [previewDestination, userCoords, activeRoutingEngine, requestPreviewRoute]
+    [
+      previewDestination,
+      activeRoute,
+      userCoords,
+      geoStatus,
+      requestSinglePosition,
+      activeRoutingEngine,
+      requestPreviewRoute,
+    ]
   );
 
   const handleRetryPreviewRoute = useCallback(() => {
@@ -999,8 +1042,19 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
               corridorLabel: chosenPlan.corridorLabel,
               viaLandmarks: chosenPlan.viaLandmarks,
             };
-            if (chosenPlan.isAlreadyAtDestination) {
+            if (chosenPlan.parkingArrival) {
+              const recoveredArrival = routingService.evaluateRouteArrival(
+                chosenPlan,
+                userCoord,
+                position.coords.accuracy
+              );
+              setHasArrived(false);
+              setHasArrivedAtParking(recoveredArrival.hasArrivedAtParking);
+            } else if (chosenPlan.isAlreadyAtDestination) {
+              setHasArrivedAtParking(false);
               setHasArrived(true);
+            } else {
+              setHasArrivedAtParking(false);
             }
             showToast(
               matchedPreferred
@@ -1184,40 +1238,44 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     triggerActiveReroute,
   ]);
 
-  // Accuracy-aware arrival detection at destination entrance (Requirement 10)
+  // Accuracy-aware arrival detection at parking bay or destination entrance (Requirement 10)
   useEffect(() => {
-    if (!isNavigating || !activeRoute || !position || hasArrived) return;
-
-    if (activeRoute.isAlreadyAtDestination) {
-      setHasArrived(true);
-      voiceNavigationService.announceArrival(activeRoute.destination.shortName || activeRoute.destination.name);
-      return;
-    }
-
-    const target =
-      activeRoute.destination.entranceCoordinates || activeRoute.destination.coordinates;
-    if (!target) return;
+    if (!isNavigating || !activeRoute || !position || hasArrived || hasArrivedAtParking) return;
 
     const userCoord = {
       lat: position.coords.latitude,
       lng: position.coords.longitude,
     };
+    const evaluation = routingService.evaluateRouteArrival(
+      activeRoute,
+      userCoord,
+      position.coords.accuracy
+    );
+    const destName = activeRoute.destination.shortName || activeRoute.destination.name;
 
-    const distToTarget = routingService.calculateStraightLineMeters(userCoord, target);
-    const userAccuracy = position.coords.accuracy || 15;
-    // Accuracy-aware arrival threshold: dynamically scales with GPS confidence (15m to 35m)
-    const arrivalThreshold = Math.max(15, Math.min(35, userAccuracy * 1.2));
+    if (evaluation.hasArrivedAtParking && activeRoute.parkingArrival) {
+      setHasArrived(false);
+      setHasArrivedAtParking(true);
+      voiceNavigationService.announceArrival(
+        `${activeRoute.parkingArrival.name}. Walk to ${destName}`
+      );
+      showToast(
+        `Arrived at parking. Walk to ${destName}.`,
+        'success'
+      );
+      return;
+    }
 
-    if (distToTarget <= arrivalThreshold) {
+    if (evaluation.hasArrivedAtDestination) {
+      setHasArrivedAtParking(false);
       setHasArrived(true);
-      const destName = activeRoute.destination.shortName || activeRoute.destination.name;
       voiceNavigationService.announceArrival(destName);
       showToast(
         `You Have Arrived at ${destName}!`,
         'success'
       );
     }
-  }, [isNavigating, activeRoute, position, hasArrived, showToast]);
+  }, [isNavigating, activeRoute, position, hasArrived, hasArrivedAtParking, showToast]);
 
   // Spoken Turn-by-Turn Guidance synchronized with active step
   useEffect(() => {
@@ -1256,13 +1314,13 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   }, [activeRoute, navigationRouteDetails, position, currentInstructionIndex]);
 
   const upcomingTurnInstruction: TurnInstruction | null = useMemo(() => {
-    if (!isNavigating || hasArrived || !activeRoute || activeRoute.instructions.length === 0) {
+    if (!isNavigating || hasArrived || hasArrivedAtParking || !activeRoute || activeRoute.instructions.length === 0) {
       return null;
     }
     const nextStep = activeRoute.instructions[currentInstructionIndex + 1];
     if (nextStep) return nextStep;
     return activeRoute.instructions[currentInstructionIndex] || null;
-  }, [isNavigating, hasArrived, activeRoute, currentInstructionIndex]);
+  }, [isNavigating, hasArrived, hasArrivedAtParking, activeRoute, currentInstructionIndex]);
 
   const remainingMinutes = useMemo(() => {
     if (!activeRoute || remainingDistanceMeters <= 0) return 0;
@@ -1626,8 +1684,54 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         </div>
       )}
 
+      {/* Parking Arrival Dialog (Drive route redirected to verified parking; final destination not reached) */}
+      {isNavigating && !hasArrived && hasArrivedAtParking && activeRoute?.parkingArrival && (
+        <div
+          data-testid="parking-arrival-card"
+          className="fixed top-3 sm:top-6 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[420px] z-50 pointer-events-auto animate-in slide-in-from-top-4 duration-300"
+        >
+          <div className="p-4 sm:p-5 rounded-3xl bg-slate-900/95 backdrop-blur-xl border border-amber-500/50 shadow-2xl text-white space-y-3.5">
+            <div className="flex items-start gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center flex-shrink-0 shadow-lg shadow-amber-500/30">
+                <Check className="w-6 h-6 stroke-[3]" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+                  Parking Reached
+                </div>
+                <h3 className="text-lg font-black text-white mt-1 truncate">
+                  Arrived at parking
+                </h3>
+                <p className="text-xs text-slate-300 font-medium leading-snug">
+                  Arrived at parking ({activeRoute.parkingArrival.name}). Walk to{' '}
+                  {activeRoute.destination.shortName || activeRoute.destination.name}.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                onClick={() => setIsStepsModalOpen(true)}
+                className="sm:flex-1 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-xs border border-slate-700 transition flex items-center justify-center"
+              >
+                Review Steps
+              </button>
+              <button
+                type="button"
+                onClick={handleStopNavigation}
+                className="sm:flex-1 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs shadow-lg transition active:scale-95 flex items-center justify-center gap-2"
+              >
+                <span>Finish Navigation</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Active Navigation: Top Turn-by-Turn Maneuver Card */}
-      {isNavigating && !hasArrived && activeRoute && (
+      {isNavigating && !hasArrived && !hasArrivedAtParking && activeRoute && (
         <NavigationTurnCard
           currentInstruction={activeRoute.instructions[currentInstructionIndex] || null}
           nextInstruction={activeRoute.instructions[currentInstructionIndex + 1] || null}

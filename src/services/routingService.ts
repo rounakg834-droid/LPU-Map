@@ -2,6 +2,7 @@ import { CampusLocation, Coordinates } from '../types/location';
 import {
   NavigationMode,
   NavigationModeConfig,
+  ParkingArrivalInfo,
   RouteAlternativesResult,
   RouteJunctionChoice,
   RoutePlan,
@@ -851,6 +852,262 @@ export class RoutingService implements IRoutingService {
   }
 
   /**
+   * Approved public parking bays backed by verified campus location & road-graph records.
+   * Unconfirmed or restricted lots (e.g. approximate_osm UniMall service/supply parking) stay excluded
+   * until explicit physical verification and public parking permission are confirmed.
+   */
+  protected getApprovedParkingCandidates(): Array<{
+    locationId: string;
+    nodeId: string;
+    name: string;
+    verificationStatus: CampusLocation['verificationStatus'];
+  }> {
+    const locations = Array.isArray(CAMPUS_LOCATIONS) ? CAMPUS_LOCATIONS : [];
+    const gate1ParkingLoc = locations.find((l) => l.id === 'main-gate-parking');
+    if (gate1ParkingLoc && gate1ParkingLoc.verificationStatus !== 'verified_osm') {
+      return [];
+    }
+    return [
+      {
+        locationId: 'main-gate-parking',
+        nodeId: '10211981074',
+        name: gate1ParkingLoc?.shortName || gate1ParkingLoc?.name || 'Gate 1 Parking',
+        verificationStatus: gate1ParkingLoc?.verificationStatus || 'verified_osm',
+      },
+    ];
+  }
+
+  /**
+   * Single accuracy-aware arrival evaluator used by active GPS navigation.
+   * When parking redirection is active, arrival evaluates against the parking endpoint
+   * and never marks the final pedestrian destination as reached.
+   */
+  public evaluateRouteArrival(
+    plan: RoutePlan,
+    userCoord: Coordinates,
+    gpsAccuracyMeters = 15
+  ): {
+    hasArrivedAtDestination: boolean;
+    hasArrivedAtParking: boolean;
+    targetCoordinates: Coordinates | null;
+    distanceMeters: number | null;
+  } {
+    const arrivalThreshold = Math.max(15, Math.min(35, (gpsAccuracyMeters || 15) * 1.2));
+
+    if (plan.parkingArrival) {
+      const target = plan.parkingArrival.coordinates;
+      const dist = this.calculateStraightLineMeters(userCoord, target);
+      return {
+        hasArrivedAtDestination: false,
+        hasArrivedAtParking: dist <= arrivalThreshold,
+        targetCoordinates: target,
+        distanceMeters: dist,
+      };
+    }
+
+    if (plan.isAlreadyAtDestination) {
+      const target = plan.destination.entranceCoordinates || plan.destination.coordinates || null;
+      return {
+        hasArrivedAtDestination: true,
+        hasArrivedAtParking: false,
+        targetCoordinates: target,
+        distanceMeters: target ? this.calculateStraightLineMeters(userCoord, target) : 0,
+      };
+    }
+
+    const target = plan.destination.entranceCoordinates || plan.destination.coordinates || null;
+    if (!target) {
+      return {
+        hasArrivedAtDestination: false,
+        hasArrivedAtParking: false,
+        targetCoordinates: null,
+        distanceMeters: null,
+      };
+    }
+
+    const dist = this.calculateStraightLineMeters(userCoord, target);
+    return {
+      hasArrivedAtDestination: dist <= arrivalThreshold,
+      hasArrivedAtParking: false,
+      targetCoordinates: target,
+      distanceMeters: dist,
+    };
+  }
+
+  private isNodeModePermitted(nodeId: string, mode: NavigationMode): boolean {
+    const outgoing = this.edgeMap.get(nodeId) || [];
+    return outgoing.some((edge) => this.isEdgePermittedForMode(edge, mode));
+  }
+
+  private resolveCarParkingCandidate(
+    effectiveOrigin: Coordinates,
+    destination: CampusLocation,
+    startPool: Array<{ node: CampusGraphNode; snap: { distanceMeters: number } | null }>,
+    destTargetCoord: Coordinates | undefined,
+    destSnapRadius: number,
+    fallbackDestNode: CampusGraphNode | null,
+    activeClosures: Array<{
+      id?: string;
+      title: string;
+      reason?: string;
+      segmentDescription?: string;
+      edgeId?: string;
+      nodeA?: string;
+      nodeB?: string;
+    }>
+  ): {
+    parkingArrival: ParkingArrivalInfo;
+    driveDistanceMeters: number;
+    walkDistanceMeters: number;
+  } | {
+    parkingArrival: null;
+    blockingClosures: typeof activeClosures;
+  } {
+    const candidates = this.getApprovedParkingCandidates();
+    if (candidates.length === 0) {
+      return { parkingArrival: null, blockingClosures: [] };
+    }
+
+    // Build permitted walking destination targets to verify last-mile pedestrian reachability
+    const walkSnapCandidates = destTargetCoord
+      ? this.findCandidateSnapPoints(destTargetCoord, 'walking', destSnapRadius, 6)
+      : [];
+    const walkDestTargets: Array<{ node: CampusGraphNode; snapDist: number }> = [];
+    for (const s of walkSnapCandidates) {
+      if (
+        destination.entranceCoordinates &&
+        destTargetCoord &&
+        this.calculateStraightLineMeters(destTargetCoord, s.nearestNode.coords) > destSnapRadius
+      ) {
+        continue;
+      }
+      if (!walkDestTargets.some((d) => d.node.id === s.nearestNode.id)) {
+        walkDestTargets.push({ node: s.nearestNode, snapDist: s.distanceMeters });
+      }
+    }
+    if (
+      fallbackDestNode &&
+      !walkDestTargets.some((d) => d.node.id === fallbackDestNode.id) &&
+      this.isNodeModePermitted(fallbackDestNode.id, 'walking')
+    ) {
+      walkDestTargets.push({ node: fallbackDestNode, snapDist: 0 });
+    }
+
+    const eligibleStartNodes = startPool.filter(
+      (s) =>
+        Boolean(s.snap) ||
+        this.isNodeModePermitted(s.node.id, 'car') ||
+        this.calculateStraightLineMeters(effectiveOrigin, s.node.coords) <= 35
+    );
+
+    const eligible: Array<{
+      parkingArrival: ParkingArrivalInfo;
+      driveDistanceMeters: number;
+      walkDistanceMeters: number;
+    }> = [];
+    const blockingClosuresMap = new Map<string, (typeof activeClosures)[number]>();
+
+    for (const cand of candidates) {
+      const pNode = this.graph.nodes[cand.nodeId];
+      if (!pNode || !pNode.coords) continue;
+
+      // 1. Verify directed car reachability from current effective origin to parking node
+      let minDriveDist = Infinity;
+      let driveBlockedByClosure = false;
+      for (const sCand of eligibleStartNodes) {
+        if (sCand.node.id === pNode.id && !sCand.snap && !this.isNodeModePermitted(pNode.id, 'car')) {
+          continue;
+        }
+        const drivePath = this.findShortestPath(sCand.node.id, pNode.id, 'car');
+        if (drivePath) {
+          const dist = drivePath.distance + (sCand.snap ? Math.min(sCand.snap.distanceMeters, 60) : 0);
+          if (dist < minDriveDist) {
+            minDriveDist = dist;
+          }
+        } else if (activeClosures.length > 0) {
+          const unblockedDrive = this.findShortestPath(sCand.node.id, pNode.id, 'car', undefined, undefined, true);
+          if (unblockedDrive) {
+            for (const e of unblockedDrive.edges) {
+              for (const c of this.getMatchingClosures(e, activeClosures)) {
+                driveBlockedByClosure = true;
+                blockingClosuresMap.set(c.id || c.title, c);
+              }
+            }
+          }
+        }
+      }
+      if (!Number.isFinite(minDriveDist)) {
+        if (driveBlockedByClosure) {
+          continue;
+        }
+        continue;
+      }
+
+      // 2. Verify walking reachability from parking node to original destination
+      let minWalkDist = Infinity;
+      if (walkDestTargets.length === 0 && destTargetCoord) {
+        const directWalkDist = this.calculateStraightLineMeters(pNode.coords, destTargetCoord);
+        if (directWalkDist <= 45) {
+          minWalkDist = directWalkDist;
+        }
+      } else {
+        for (const wTarget of walkDestTargets) {
+          const walkPath = this.findShortestPath(pNode.id, wTarget.node.id, 'walking');
+          if (walkPath) {
+            const dist = walkPath.distance + wTarget.snapDist;
+            if (dist < minWalkDist) {
+              minWalkDist = dist;
+            }
+          } else if (activeClosures.length > 0) {
+            const unblockedWalk = this.findShortestPath(
+              pNode.id,
+              wTarget.node.id,
+              'walking',
+              undefined,
+              undefined,
+              true
+            );
+            if (unblockedWalk) {
+              for (const e of unblockedWalk.edges) {
+                for (const c of this.getMatchingClosures(e, activeClosures)) {
+                  blockingClosuresMap.set(c.id || c.title, c);
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (!Number.isFinite(minWalkDist)) continue;
+
+      eligible.push({
+        parkingArrival: {
+          nodeId: pNode.id,
+          name: cand.name,
+          coordinates: { ...pNode.coords },
+          verificationStatus: cand.verificationStatus,
+        },
+        driveDistanceMeters: Math.round(minDriveDist),
+        walkDistanceMeters: Math.round(minWalkDist),
+      });
+    }
+
+    if (eligible.length === 0) {
+      return {
+        parkingArrival: null,
+        blockingClosures: Array.from(blockingClosuresMap.values()),
+      };
+    }
+
+    eligible.sort(
+      (a, b) =>
+        a.walkDistanceMeters - b.walkDistanceMeters ||
+        a.driveDistanceMeters - b.driveDistanceMeters
+    );
+    return eligible[0];
+  }
+
+  /**
    * High-Performance A* Shortest Path Engine with Transit Profile Enforcement & Road Closures
    */
   public findShortestPath(
@@ -1018,13 +1275,19 @@ export class RoutingService implements IRoutingService {
     speedMps: number,
     fallbackCoords?: Coordinates[],
     fallbackDistanceMeters?: number,
-    fallbackPathName?: string
+    fallbackPathName?: string,
+    parkingTarget?: ParkingArrivalInfo | null
   ): TurnInstruction[] {
     if (pathNodes.length < 2) {
       const hasSegment = fallbackCoords && fallbackCoords.length >= 2 && (fallbackDistanceMeters ?? 0) > 0;
-      const startPt = hasSegment ? fallbackCoords[0] : (destination.coordinates || pathNodes[0].coords);
-      const endPt = hasSegment ? fallbackCoords[fallbackCoords.length - 1] : (destination.coordinates || pathNodes[0].coords);
+      const startPt = hasSegment ? fallbackCoords[0] : (parkingTarget?.coordinates || destination.coordinates || pathNodes[0].coords);
+      const endPt = parkingTarget
+        ? parkingTarget.coordinates
+        : hasSegment
+        ? fallbackCoords[fallbackCoords.length - 1]
+        : destination.coordinates || pathNodes[0].coords;
       const roadName = fallbackPathName || 'Campus Pathway';
+      const arrivalLabel = parkingTarget ? parkingTarget.name : destination.shortName || destination.name;
       const steps: TurnInstruction[] = [];
 
       if (hasSegment) {
@@ -1043,12 +1306,12 @@ export class RoutingService implements IRoutingService {
 
       steps.push({
         id: `inst_${steps.length}`,
-        instruction: `Arrive at ${destination.shortName || destination.name}`,
+        instruction: `Arrive at ${arrivalLabel}`,
         maneuver: 'arrive',
         distanceMeters: 0,
         durationSeconds: 0,
         coordinates: endPt,
-        pathName: destination.shortName || destination.name,
+        pathName: arrivalLabel,
       });
 
       return steps;
@@ -1258,11 +1521,14 @@ export class RoutingService implements IRoutingService {
     const isEntrancePending =
       destination.isEntranceConfirmed === false ||
       destination.roadConnectivityStatus === 'pending_verification';
-    const finalCoord =
-      polyline[polyline.length - 1] ||
-      (!isEntrancePending && (destination.entranceCoordinates || destination.coordinates)) ||
-      lastNode.coords;
-    const finalName = isEntrancePending
+    const finalCoord = parkingTarget
+      ? parkingTarget.coordinates
+      : polyline[polyline.length - 1] ||
+        (!isEntrancePending && (destination.entranceCoordinates || destination.coordinates)) ||
+        lastNode.coords;
+    const finalName = parkingTarget
+      ? parkingTarget.name
+      : isEntrancePending
       ? `${destination.shortName || destination.name} (Nearest Verified Road Access Point)`
       : destination.entranceCoordinates
       ? `${destination.shortName || destination.name} Entrance`
@@ -1322,6 +1588,10 @@ export class RoutingService implements IRoutingService {
       onPhaseChange?: (phase: 'searching' | 'fallback') => void;
     }
   ): Promise<RoutePlan> {
+    if (mode === 'car') {
+      const result = await this.calculateRouteOptions(origin, destination, mode, 'campus', options);
+      return result.primaryRoute;
+    }
     if (preferEngine === 'google') {
       return this.calculateGoogleRoute(origin, destination, mode);
     }
@@ -1389,6 +1659,27 @@ export class RoutingService implements IRoutingService {
 
     options?.onPhaseChange?.('searching');
 
+    // Enforce verified campus-graph-only routing for car mode regardless of preferEngine.
+    // Never invoke Valhalla, Google, or Geoapify for car routes, alternatives, or fallbacks.
+    if (mode === 'car') {
+      const carGraphRoutes = await this.findCampusGraphRouteAlternatives(
+        origin,
+        destination,
+        'car',
+        maxOptions,
+        { checkImmediateArrival: true }
+      );
+      if (carGraphRoutes.length > 0 && carGraphRoutes[0].status === 'available') {
+        const annotated = this.assignRouteCorridorDescriptions(carGraphRoutes, landmarks);
+        return { primaryRoute: annotated[0], routes: annotated };
+      }
+      const carPlan = carGraphRoutes[0] || (await this.calculateCampusGraphRoute(origin, destination, 'car'));
+      return {
+        primaryRoute: carPlan,
+        routes: carPlan.status === 'available' ? [carPlan] : [],
+      };
+    }
+
     if (preferEngine === 'google') {
       const googlePlan = await this.calculateGoogleRoute(origin, destination, mode);
       if (googlePlan.status === 'available') {
@@ -1416,7 +1707,7 @@ export class RoutingService implements IRoutingService {
         let merged = [...valhallaResult.routes];
         const destCoord = destination.entranceCoordinates || destination.coordinates;
         const canQueryCampusGraph =
-          (mode === 'walking' || mode === 'bike' || mode === 'car') &&
+          (mode === 'walking' || mode === 'bike') &&
           (!origin || this.isWithinCampus(origin)) &&
           (!destCoord || this.isWithinCampus(destCoord));
 
@@ -2471,7 +2762,10 @@ export class RoutingService implements IRoutingService {
     origin: Coordinates | null,
     destination: CampusLocation,
     mode: NavigationMode,
-    maxOptions = 3
+    maxOptions = 3,
+    options?: {
+      checkImmediateArrival?: boolean;
+    }
   ): Promise<RoutePlan[]> {
     const isFallbackOrigin = !origin;
 
@@ -2488,7 +2782,9 @@ export class RoutingService implements IRoutingService {
         lng: 75.70220,
       };
       offCampusNotice =
-        'You are currently outside LPU campus grounds. Route origin snapped to Main Gate 1 (NH-44 entrance).';
+        mode === 'car'
+          ? 'You are currently outside LPU campus grounds. External driving directions to campus are unavailable in Drive mode; route preview starts at Main Gate 1 (NH-44 entrance).'
+          : 'You are currently outside LPU campus grounds. Route origin snapped to Main Gate 1 (NH-44 entrance).';
     }
 
     // Snap origin to nearest walkable road segment using point-to-segment orthogonal projection
@@ -2652,14 +2948,24 @@ export class RoutingService implements IRoutingService {
       }
     }
 
+    const activeClosures = roadClosureService.getActiveClosures?.() || [];
+    const previewOriginNotice = isFallbackOrigin
+      ? 'Preview from Main Gate 1. Enable GPS for navigation from your current location.'
+      : undefined;
+    const entranceNotice =
+      destination.isEntranceConfirmed === false
+        ? `${destination.shortName || destination.name} entrance is pending on-ground physical survey. Navigation guides you to the nearest verified road access point.`
+        : undefined;
+
     // Car mode handling:
     // Cars are restricted from entering pedestrian-only academic boulevards (Block 34, 36, Library, etc.)
     let fixedParkingTargetId: string | null = null;
+    let parkingArrival: ParkingArrivalInfo | null = null;
     let carNotice: string | undefined;
 
     if (mode === 'car') {
       const carModeConfig = NAVIGATION_MODES.find((m) => m.id === 'car');
-      // If destination is in pedestrian zone, route car to nearest parking
+      // If destination is in pedestrian zone, route car to verified reachable parking
       const isPedestrianOnly = ![
         'gate-1',
         'main-gate-parking',
@@ -2685,24 +2991,138 @@ export class RoutingService implements IRoutingService {
       );
 
       if (isPedestrianOnly && !isDirectlyVehicleAccessible && !carModeConfig?.allowedOnPedestrianSpine) {
-        // Find nearest parking to destination
-        const parkingNodes = ['10211981074', 'n_gate1_parking'].filter((id) => Boolean(this.graph.nodes[id]));
-        let bestParkingId = parkingNodes[0] || '10211981074';
-        let minParkingDist = Infinity;
+        const resolvedParking = this.resolveCarParkingCandidate(
+          effectiveOrigin,
+          destination,
+          startPool,
+          destTargetCoord,
+          destSnapRadius,
+          fallbackDestNode,
+          activeClosures
+        );
 
-        for (const pId of parkingNodes) {
-          const pNode = this.graph.nodes[pId];
-          if (!pNode || !pNode.coords) continue;
-          const d = this.calculateStraightLineMeters(destNode.coords, pNode.coords);
-          if (d < minParkingDist) {
-            minParkingDist = d;
-            bestParkingId = pId;
+        if (!resolvedParking.parkingArrival) {
+          if (resolvedParking.blockingClosures.length > 0) {
+            return [
+              {
+                origin: effectiveOrigin,
+                destination,
+                mode,
+                status: 'unavailable',
+                sourceEngine: 'campus_graph',
+                errorCode: 'ROAD_CLOSURE',
+                distanceMeters: 0,
+                estimatedTimeMinutes: 0,
+                pathCoordinates: [],
+                instructions: [],
+                isVerifiedRoute: false,
+                unreachableReason: `Verified vehicle parking route unavailable due to active campus road closure: ${resolvedParking.blockingClosures
+                  .map((c) => c.title)
+                  .join(', ')}.`,
+                roadClosureNotice: `Campus road closed: ${resolvedParking.blockingClosures
+                  .map((c) => c.segmentDescription || c.title)
+                  .join(', ')}`,
+              },
+            ];
           }
+          return [
+            {
+              origin: effectiveOrigin,
+              destination,
+              mode,
+              status: 'unavailable',
+              sourceEngine: 'campus_graph',
+              errorCode: 'NO_VEHICLE_ACCESS',
+              distanceMeters: 0,
+              estimatedTimeMinutes: 0,
+              pathCoordinates: [],
+              instructions: [],
+              isVerifiedRoute: false,
+              unreachableReason: `No verified reachable campus parking bay with pedestrian access connects to ${destination.shortName || destination.name} in Drive mode.`,
+            },
+          ];
         }
 
-        fixedParkingTargetId = bestParkingId;
-        const parkingName = this.graph.nodes[bestParkingId]?.name || 'Gate 1 Visitor Parking Bay';
-        carNotice = `Private vehicles are prohibited inside central academic corridors. Route calculated to nearest parking: ${parkingName}.`;
+        parkingArrival = resolvedParking.parkingArrival;
+        fixedParkingTargetId = parkingArrival.nodeId;
+        carNotice = `Private vehicles are prohibited inside central academic corridors. Route calculated to nearest parking: ${parkingArrival.name}.`;
+      }
+    }
+
+    // Immediate 35m arrival check for car mode AFTER parking redirection is resolved
+    if (options?.checkImmediateArrival && mode === 'car' && origin && this.isWithinCampus(origin)) {
+      const arrivalCheckTarget = parkingArrival ? parkingArrival.coordinates : destTargetCoord;
+      if (arrivalCheckTarget) {
+        const directDist = this.calculateStraightLineMeters(origin, arrivalCheckTarget);
+        if (directDist <= 35) {
+          if (parkingArrival) {
+            const destLabel = destination.shortName || destination.name;
+            const arrivedParking: RoutePlan = {
+              id: 'route_opt_0',
+              origin,
+              destination,
+              mode,
+              status: 'available',
+              sourceEngine: 'campus_graph',
+              distanceMeters: 0,
+              estimatedTimeMinutes: 0,
+              pathCoordinates: [origin, { ...parkingArrival.coordinates }],
+              instructions: [
+                {
+                  id: 'inst_arrived_parking_now',
+                  instruction: `Arrived at ${parkingArrival.name}. Walk to ${destLabel}.`,
+                  maneuver: 'arrive',
+                  distanceMeters: 0,
+                  durationSeconds: 0,
+                  coordinates: { ...parkingArrival.coordinates },
+                  pathName: parkingArrival.name,
+                },
+              ],
+              isVerifiedRoute: true,
+              corridorLabel: `At ${parkingArrival.name}`,
+              routeSummary: `Arrived at parking. Walk to ${destLabel}.`,
+              carParkingNotice: carNotice,
+              parkingArrival: {
+                ...parkingArrival,
+                coordinates: { ...parkingArrival.coordinates },
+              },
+              notes: [carNotice, offCampusNotice, entranceNotice, this.getRouteStatusMessage(mode)]
+                .filter(Boolean)
+                .join(' '),
+              isAlreadyAtDestination: false,
+            };
+            return [arrivedParking];
+          }
+
+          const arrivedDirect: RoutePlan = {
+            id: 'route_opt_0',
+            origin,
+            destination,
+            mode,
+            status: 'available',
+            distanceMeters: 0,
+            estimatedTimeMinutes: 0,
+            pathCoordinates: [origin, arrivalCheckTarget],
+            instructions: [
+              {
+                id: 'inst_arrived_now',
+                instruction: `You have arrived at ${destination.shortName || destination.name}!`,
+                maneuver: 'arrive',
+                distanceMeters: 0,
+                durationSeconds: 0,
+                coordinates: arrivalCheckTarget,
+                pathName: `${destination.shortName || destination.name} Entrance`,
+              },
+            ],
+            isVerifiedRoute: true,
+            sourceEngine: 'campus_graph',
+            corridorLabel: 'At destination',
+            routeSummary: 'You are already at this destination entrance.',
+            notes: 'You are already at this destination entrance.',
+            isAlreadyAtDestination: true,
+          };
+          return [arrivedDirect];
+        }
       }
     }
 
@@ -2754,18 +3174,8 @@ export class RoutingService implements IRoutingService {
     const modeConfig = NAVIGATION_MODES.find((m) => m.id === mode);
     const speedKmh = modeConfig?.speedKmh || 4.5;
     const speedMps = (speedKmh * 1000) / 3600;
-    const activeClosures = roadClosureService.getActiveClosures?.() || [];
     let lastCollisionName: string | null = null;
     let foundAnyConnectedPath = false;
-
-    const previewOriginNotice = isFallbackOrigin
-      ? 'Preview from Main Gate 1. Enable GPS for navigation from your current location.'
-      : undefined;
-
-    const entranceNotice =
-      destination.isEntranceConfirmed === false
-        ? `${destination.shortName || destination.name} entrance is pending on-ground physical survey. Navigation guides you to the nearest verified road access point.`
-        : undefined;
 
     const compileCandidate = (
       startCand: { node: CampusGraphNode; snap: typeof snappedOrigin },
@@ -2840,6 +3250,7 @@ export class RoutingService implements IRoutingService {
         // Extend along the real mapped road/footpath segment to the closest snapped access point (no building shortcuts)
         let extraDestRoadMeters = 0;
         if (
+          !parkingArrival &&
           candSnappedDest &&
           candSnappedDest.nearestNode.componentId === 1 &&
           targetNodeId === candDestNode.id &&
@@ -2868,11 +3279,12 @@ export class RoutingService implements IRoutingService {
 
         // Ensure short same-node trips along an edge still produce a valid multi-point polyline
         if (compiledCoords.length < 2 && pathResult.path.length >= 1) {
-          const fallbackEnd =
-            candSnappedDest?.snappedPoint ||
-            (destination.isEntranceConfirmed !== false && destination.roadConnectivityStatus !== 'pending_verification'
-              ? destination.entranceCoordinates || destination.coordinates
-              : undefined);
+          const fallbackEnd = parkingArrival
+            ? parkingArrival.coordinates
+            : candSnappedDest?.snappedPoint ||
+              (destination.isEntranceConfirmed !== false && destination.roadConnectivityStatus !== 'pending_verification'
+                ? destination.entranceCoordinates || destination.coordinates
+                : undefined);
           if (compiledCoords.length === 0) {
             compiledCoords.push(pathResult.path[0].coords);
           }
@@ -2888,8 +3300,13 @@ export class RoutingService implements IRoutingService {
           }
         }
 
-        // Only attempt direct arrival segment if entrance is confirmed; if pending verification, keep route safely on verified road network
-        if (destination.isEntranceConfirmed !== false && destination.roadConnectivityStatus !== 'pending_verification') {
+        // Only attempt direct arrival segment for non-redirected routes with confirmed entrance;
+        // redirected car routes must terminate strictly at the selected parking node coordinates.
+        if (
+          !parkingArrival &&
+          destination.isEntranceConfirmed !== false &&
+          destination.roadConnectivityStatus !== 'pending_verification'
+        ) {
           const effectiveDestCoord = destination.entranceCoordinates || destination.coordinates;
           if (effectiveDestCoord && targetNodeId === candDestNode.id) {
             const last = compiledCoords[compiledCoords.length - 1];
@@ -2906,6 +3323,14 @@ export class RoutingService implements IRoutingService {
                 }
               }
             }
+          }
+        }
+
+        if (parkingArrival && compiledCoords.length > 0) {
+          const last = compiledCoords[compiledCoords.length - 1];
+          const pCoord = parkingArrival.coordinates;
+          if (Math.abs(last.lat - pCoord.lat) > 1e-7 || Math.abs(last.lng - pCoord.lng) > 1e-7) {
+            compiledCoords.push({ ...pCoord });
           }
         }
 
@@ -2963,7 +3388,8 @@ export class RoutingService implements IRoutingService {
           speedMps,
           compiledCoords,
           effectiveTotalDistance,
-          candSnappedOrigin?.edge.pathName || candSnappedDest?.edge.pathName
+          candSnappedOrigin?.edge.pathName || candSnappedDest?.edge.pathName,
+          parkingArrival
         );
         if (instructions.length === 0) {
           break;
@@ -3041,6 +3467,14 @@ export class RoutingService implements IRoutingService {
           previewOriginNotice,
           offCampusNotice,
           carParkingNotice: carNotice,
+          ...(parkingArrival
+            ? {
+                parkingArrival: {
+                  ...parkingArrival,
+                  coordinates: { ...parkingArrival.coordinates },
+                },
+              }
+            : {}),
           notes: [previewOriginNotice, carNotice, offCampusNotice, entranceNotice, this.getRouteStatusMessage(mode)]
             .filter(Boolean)
             .join(' '),

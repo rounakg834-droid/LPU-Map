@@ -39,6 +39,13 @@ export type ManeuverType =
 
 export type RouteSourceEngine = 'google_routes_api' | 'campus_graph' | 'geoapify' | 'valhalla';
 
+export interface ParkingArrivalInfo {
+  nodeId: string;
+  name: string;
+  coordinates: Coordinates;
+  verificationStatus?: string;
+}
+
 export interface TurnInstruction {
   id: string;
   instruction: string;
@@ -89,6 +96,7 @@ export interface RoutePlan {
   previewOriginNotice?: string;
   offCampusNotice?: string;
   carParkingNotice?: string;
+  parkingArrival?: ParkingArrivalInfo;
   accessibilityNotice?: string;
   unreachableReason?: string;
   roadClosureNotice?: string;
