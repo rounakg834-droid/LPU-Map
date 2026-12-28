@@ -600,6 +600,9 @@ export class RoutingService implements IRoutingService {
       if (filterMode === 'wheelchair' && node.isEntrance && !node.hasStepFreeRamp) {
         continue;
       }
+      if (filterMode && filterMode !== 'wheelchair' && !this.isNodeModePermitted(node.id, filterMode)) {
+        continue;
+      }
 
       const dist = this.calculateStraightLineMeters(coords, node.coords);
       if (dist < minDistance) {
@@ -755,6 +758,8 @@ export class RoutingService implements IRoutingService {
     nearestNode: CampusGraphNode;
     edge: CampusGraphEdge;
     distanceMeters: number;
+    exactDistanceMeters: number;
+    nodeDistanceMeters: number;
     segmentIndex: number;
     fraction: number;
   }> {
@@ -763,6 +768,8 @@ export class RoutingService implements IRoutingService {
       nearestNode: CampusGraphNode;
       edge: CampusGraphEdge;
       distanceMeters: number;
+      exactDistanceMeters: number;
+      nodeDistanceMeters: number;
       segmentIndex: number;
       fraction: number;
     };
@@ -788,36 +795,62 @@ export class RoutingService implements IRoutingService {
       for (let i = 0; i < polyline.length - 1; i++) {
         const segA = polyline[i];
         const segB = polyline[i + 1];
-        const { point: proj, distanceMeters, fraction } = this.getClosestPointOnSegment(coords, segA, segB);
-        if (distanceMeters > maxSnapRadiusMeters) continue;
+        const { point: proj, exactDistanceMeters, fraction } = this.getClosestPointOnSegment(coords, segA, segB);
+        if (exactDistanceMeters > maxSnapRadiusMeters) continue;
 
         const fromNode = nodes[edge.from];
         const toNode = nodes[edge.to];
-        const distToFrom = fromNode ? this.calculateStraightLineMeters(proj, fromNode.coords) : Infinity;
-        const distToTo = toNode ? this.calculateStraightLineMeters(proj, toNode.coords) : Infinity;
-        const endpoints = distToTo < distToFrom ? [toNode, fromNode] : [fromNode, toNode];
+        // Legal along-edge distance from the projected point to each endpoint of this segment's edge
+        let alongToFrom = this.calculateExactDistanceMeters(proj, polyline[i]);
+        for (let k = i; k > 0; k--) {
+          alongToFrom += this.calculateExactDistanceMeters(polyline[k - 1], polyline[k]);
+        }
+        let alongToTo = this.calculateExactDistanceMeters(proj, polyline[i + 1]);
+        for (let k = i + 1; k < polyline.length - 1; k++) {
+          alongToTo += this.calculateExactDistanceMeters(polyline[k], polyline[k + 1]);
+        }
 
-        for (const candidateNode of endpoints) {
+        const endpoints: Array<{ node: CampusGraphNode | undefined; nodeDist: number }> =
+          alongToTo < alongToFrom
+            ? [
+                { node: toNode, nodeDist: alongToTo },
+                { node: fromNode, nodeDist: alongToFrom },
+              ]
+            : [
+                { node: fromNode, nodeDist: alongToFrom },
+                { node: toNode, nodeDist: alongToTo },
+              ];
+
+        for (const { node: candidateNode, nodeDist } of endpoints) {
           if (!candidateNode) continue;
-          const roundedDist = Math.round(distanceMeters);
+          const roundedDist = Math.round(exactDistanceMeters);
           const existing = bestByNodeId.get(candidateNode.id);
           const candPreferredBike =
-            mode === 'bike' && this.isSharedVehicularRoadEdge(edge) && roundedDist <= 45;
+            mode === 'bike' && this.isSharedVehicularRoadEdge(edge) && exactDistanceMeters <= 45;
           const existingPreferredBike =
             mode === 'bike' &&
             existing !== undefined &&
             this.isSharedVehicularRoadEdge(existing.edge) &&
-            existing.distanceMeters <= 45;
-          const shouldReplace =
-            !existing ||
-            (candPreferredBike && !existingPreferredBike) ||
-            (candPreferredBike === existingPreferredBike && roundedDist < existing.distanceMeters);
+            existing.exactDistanceMeters <= 45;
+          const isCloserSnap =
+            existing !== undefined &&
+            (exactDistanceMeters < existing.exactDistanceMeters - 0.5 ||
+              (Math.abs(exactDistanceMeters - existing.exactDistanceMeters) <= 0.5 &&
+                nodeDist < existing.nodeDistanceMeters - 0.5));
+        const shouldReplace =
+            mode === 'walking' || mode === 'wheelchair'
+              ? !existing || roundedDist < existing.distanceMeters
+              : !existing ||
+                (candPreferredBike && !existingPreferredBike) ||
+                (candPreferredBike === existingPreferredBike && isCloserSnap);
           if (shouldReplace) {
             bestByNodeId.set(candidateNode.id, {
               snappedPoint: proj,
               nearestNode: candidateNode,
               edge,
               distanceMeters: roundedDist,
+              exactDistanceMeters,
+              nodeDistanceMeters: nodeDist,
               segmentIndex: i,
               fraction,
             });
@@ -833,17 +866,31 @@ export class RoutingService implements IRoutingService {
       const aCollides = a.edge.buildingCollision?.collides ? 1 : 0;
       const bCollides = b.edge.buildingCollision?.collides ? 1 : 0;
       if (aCollides !== bCollides) return aCollides - bCollides;
-      if (mode === 'walking' && Math.abs(a.distanceMeters - b.distanceMeters) <= 4) {
-        const aPed = this.isDedicatedPedestrianEdge(a.edge) ? 0 : 1;
-        const bPed = this.isDedicatedPedestrianEdge(b.edge) ? 0 : 1;
-        if (aPed !== bPed) return aPed - bPed;
+      if (mode === 'walking' || mode === 'wheelchair') {
+        if (mode === 'walking' && Math.abs(a.distanceMeters - b.distanceMeters) <= 4) {
+          const aPed = this.isDedicatedPedestrianEdge(a.edge) ? 0 : 1;
+          const bPed = this.isDedicatedPedestrianEdge(b.edge) ? 0 : 1;
+          if (aPed !== bPed) return aPed - bPed;
+        }
+        return a.distanceMeters - b.distanceMeters;
+      }
+      if (mode === 'car') {
+        const aOut = this.isNodeModePermitted(a.nearestNode.id, 'car') ? 0 : 1;
+        const bOut = this.isNodeModePermitted(b.nearestNode.id, 'car') ? 0 : 1;
+        if (aOut !== bOut) return aOut - bOut;
       }
       if (mode === 'bike') {
-        const aShared = this.isSharedVehicularRoadEdge(a.edge) && a.distanceMeters <= 45 ? 0 : 1;
-        const bShared = this.isSharedVehicularRoadEdge(b.edge) && b.distanceMeters <= 45 ? 0 : 1;
+        const aShared = this.isSharedVehicularRoadEdge(a.edge) && a.exactDistanceMeters <= 45 ? 0 : 1;
+        const bShared = this.isSharedVehicularRoadEdge(b.edge) && b.exactDistanceMeters <= 45 ? 0 : 1;
         if (aShared !== bShared) return aShared - bShared;
       }
-      return a.distanceMeters - b.distanceMeters;
+      if (Math.abs(a.exactDistanceMeters - b.exactDistanceMeters) > 0.5) {
+        return a.exactDistanceMeters - b.exactDistanceMeters;
+      }
+      if (Math.abs(a.nodeDistanceMeters - b.nodeDistanceMeters) > 0.5) {
+        return a.nodeDistanceMeters - b.nodeDistanceMeters;
+      }
+      return a.nearestNode.id.localeCompare(b.nearestNode.id);
     });
 
     return sorted.slice(0, maxCandidates);
@@ -862,6 +909,8 @@ export class RoutingService implements IRoutingService {
     nearestNode: CampusGraphNode;
     edge: CampusGraphEdge;
     distanceMeters: number;
+    exactDistanceMeters: number;
+    nodeDistanceMeters: number;
     segmentIndex: number;
     fraction: number;
   } | null {
@@ -935,7 +984,24 @@ export class RoutingService implements IRoutingService {
     targetCoordinates: Coordinates | null;
     distanceMeters: number | null;
   } {
-    const arrivalThreshold = Math.max(15, Math.min(35, (gpsAccuracyMeters || 15) * 1.2));
+    // Reject arrival triggers when GPS accuracy exceeds the existing 50m weak-signal boundary
+    // (geolocation.ts); degrade tightness monotonically with poorer accuracy rather than widening.
+    const validAccuracy =
+      typeof gpsAccuracyMeters === 'number' && Number.isFinite(gpsAccuracyMeters)
+        ? Math.max(0, gpsAccuracyMeters)
+        : 15;
+    if (validAccuracy > 50) {
+      const targetCoord = plan.parkingArrival
+        ? plan.parkingArrival.coordinates
+        : plan.destination.entranceCoordinates || plan.destination.coordinates || null;
+      return {
+        hasArrivedAtDestination: false,
+        hasArrivedAtParking: false,
+        targetCoordinates: targetCoord,
+        distanceMeters: targetCoord ? this.calculateStraightLineMeters(userCoord, targetCoord) : null,
+      };
+    }
+    const arrivalThreshold = Math.round(Math.max(15, Math.min(25, 30 - validAccuracy * 0.35)));
 
     if (plan.parkingArrival) {
       const target = plan.parkingArrival.coordinates;
@@ -985,7 +1051,7 @@ export class RoutingService implements IRoutingService {
   private resolveCarParkingCandidate(
     effectiveOrigin: Coordinates,
     destination: CampusLocation,
-    startPool: Array<{ node: CampusGraphNode; snap: { distanceMeters: number } | null }>,
+    startPool: Array<{ node: CampusGraphNode; snap: { distanceMeters: number; exactDistanceMeters?: number } | null }>,
     destTargetCoord: Coordinates | undefined,
     destSnapRadius: number,
     fallbackDestNode: CampusGraphNode | null,
@@ -1038,9 +1104,8 @@ export class RoutingService implements IRoutingService {
 
     const eligibleStartNodes = startPool.filter(
       (s) =>
-        Boolean(s.snap) ||
-        this.isNodeModePermitted(s.node.id, 'car') ||
-        this.calculateStraightLineMeters(effectiveOrigin, s.node.coords) <= 35
+        this.isNodeModePermitted(s.node.id, 'car') &&
+        (Boolean(s.snap) || this.calculateStraightLineMeters(effectiveOrigin, s.node.coords) <= 35)
     );
 
     const eligible: Array<{
@@ -1063,7 +1128,10 @@ export class RoutingService implements IRoutingService {
         }
         const drivePath = this.findShortestPath(sCand.node.id, pNode.id, 'car');
         if (drivePath) {
-          const dist = drivePath.distance + (sCand.snap ? Math.min(sCand.snap.distanceMeters, 60) : 0);
+          const approachMeters = sCand.snap
+            ? sCand.snap.exactDistanceMeters ?? sCand.snap.distanceMeters
+            : this.calculateExactDistanceMeters(effectiveOrigin, sCand.node.coords);
+          const dist = drivePath.distance + approachMeters;
           if (dist < minDriveDist) {
             minDriveDist = dist;
           }
@@ -1417,10 +1485,14 @@ export class RoutingService implements IRoutingService {
 
     const instructions: TurnInstruction[] = [];
 
-    // First instruction: Depart along actual outgoing geometry tangent
+    // First instruction: Depart along actual outgoing sliced geometry tangent
     const firstEdge = edges[0];
-    const firstOutgoingPt = getOutgoingTangentPoint(firstEdge, pathNodes[0].coords, pathNodes[1].coords);
-    const initialHeading = this.getExactBearing(pathNodes[0].coords, firstOutgoingPt);
+    const departOrigin = polyline[0] || pathNodes[0].coords;
+    const firstOutgoingPt =
+      polyline.length >= 2
+        ? polyline.find((pt) => this.calculateExactDistanceMeters(departOrigin, pt) >= 3) || polyline[1]
+        : getOutgoingTangentPoint(firstEdge, pathNodes[0].coords, pathNodes[1].coords);
+    const initialHeading = this.getExactBearing(departOrigin, firstOutgoingPt);
     const cardinal = this.getCardinalDirection(initialHeading);
 
     instructions.push({
@@ -1429,7 +1501,7 @@ export class RoutingService implements IRoutingService {
       maneuver: 'depart',
       distanceMeters: 0, // Backfilled below using cumulative distance to first maneuver
       durationSeconds: 0,
-      coordinates: polyline[0] || pathNodes[0].coords,
+      coordinates: departOrigin,
       pathName: firstEdge?.pathName || 'Campus Pathway',
       startShapeIndex: 0,
     });
@@ -1457,6 +1529,7 @@ export class RoutingService implements IRoutingService {
         if (Math.abs(vDelta) < 42) continue;
 
         const shapeIdx = findMonotonicShapeIndex(turnPt, searchShapeFrom);
+        if (this.calculateExactDistanceMeters(polyline[shapeIdx], turnPt) > 2.5) continue;
         const prevStartIdx = instructions[instructions.length - 1]?.startShapeIndex ?? 0;
         if (cumPolyDist[shapeIdx] - cumPolyDist[prevStartIdx] < 6) continue;
 
@@ -2866,19 +2939,61 @@ export class RoutingService implements IRoutingService {
           : 'You are currently outside LPU campus grounds. Route origin snapped to Main Gate 1 (NH-44 entrance).';
     }
 
-    // Snap origin to nearest walkable road segment using point-to-segment orthogonal projection
-    const snappedOrigin = this.snapPointToWalkableNetwork(effectiveOrigin, mode);
-    const startSnapCandidates = this.findCandidateSnapPoints(effectiveOrigin, mode, 280, 6);
+    // Derived from existing 150m walkable/road snap horizon (snapPointToWalkableNetwork),
+    // which covers 63/64 campus locations (<= 121m) while rejecting detached >150m vehicle origins.
+    const MAX_CAR_ORIGIN_SNAP_METERS = 150;
+    const originMaxSnapRadius = mode === 'car' ? MAX_CAR_ORIGIN_SNAP_METERS : 280;
+
+    // Snap origin to nearest road segment using point-to-segment orthogonal projection
+    const snappedOrigin = this.snapPointToWalkableNetwork(effectiveOrigin, mode, originMaxSnapRadius);
+    const rawStartCandidates = this.findCandidateSnapPoints(effectiveOrigin, mode, originMaxSnapRadius, 6);
+    const startSnapCandidates =
+      mode === 'car'
+        ? rawStartCandidates.filter(
+            (s) =>
+              s.exactDistanceMeters <= MAX_CAR_ORIGIN_SNAP_METERS &&
+              this.isNodeModePermitted(s.nearestNode.id, 'car')
+          )
+        : rawStartCandidates;
     const fallbackStartNode = this.findNearestNode(effectiveOrigin, mode);
     const startPool: Array<{
       node: CampusGraphNode;
       snap: typeof snappedOrigin;
     }> = startSnapCandidates.map((s) => ({ node: s.nearestNode, snap: s }));
-    if (snappedOrigin && !startPool.some((p) => p.node.id === snappedOrigin.nearestNode.id)) {
+    if (
+      snappedOrigin &&
+      (mode !== 'car' || this.isNodeModePermitted(snappedOrigin.nearestNode.id, 'car')) &&
+      !startPool.some((p) => p.node.id === snappedOrigin.nearestNode.id)
+    ) {
       startPool.unshift({ node: snappedOrigin.nearestNode, snap: snappedOrigin });
     }
-    if (fallbackStartNode && !startPool.some((p) => p.node.id === fallbackStartNode.id)) {
+    if (
+      fallbackStartNode &&
+      !startPool.some((p) => p.node.id === fallbackStartNode.id) &&
+      (mode !== 'car' ||
+        this.calculateExactDistanceMeters(effectiveOrigin, fallbackStartNode.coords) <= MAX_CAR_ORIGIN_SNAP_METERS)
+    ) {
       startPool.push({ node: fallbackStartNode, snap: null });
+    }
+
+    if (mode === 'car' && startPool.length === 0) {
+      return [
+        {
+          origin: effectiveOrigin,
+          destination,
+          mode,
+          status: 'unavailable',
+          sourceEngine: 'campus_graph',
+          errorCode: 'NO_VEHICLE_ACCESS',
+          distanceMeters: 0,
+          estimatedTimeMinutes: 0,
+          pathCoordinates: [],
+          instructions: [],
+          isVerifiedRoute: false,
+          unreachableReason:
+            'No verified campus vehicle road lies within 150 m of this starting location. Move closer to a campus road or switch to Walking mode.',
+        },
+      ];
     }
 
     const destTargetCoord = destination.entranceCoordinates || destination.coordinates;
@@ -3142,51 +3257,18 @@ export class RoutingService implements IRoutingService {
       }
     }
 
-    // Immediate 35m arrival check for car mode AFTER parking redirection is resolved
-    if (options?.checkImmediateArrival && mode === 'car' && origin && this.isWithinCampus(origin)) {
-      const arrivalCheckTarget = parkingArrival ? parkingArrival.coordinates : destTargetCoord;
-      if (arrivalCheckTarget) {
-        const directDist = this.calculateStraightLineMeters(origin, arrivalCheckTarget);
+    // Immediate 35m arrival shortcut applies ONLY to non-redirected direct destinations;
+    // redirected car routes must follow the real road-network path to the selected parking bay.
+    if (
+      options?.checkImmediateArrival &&
+      mode === 'car' &&
+      !parkingArrival &&
+      origin &&
+      this.isWithinCampus(origin)
+    ) {
+      if (destTargetCoord) {
+        const directDist = this.calculateStraightLineMeters(origin, destTargetCoord);
         if (directDist <= 35) {
-          if (parkingArrival) {
-            const destLabel = destination.shortName || destination.name;
-            const arrivedParking: RoutePlan = {
-              id: 'route_opt_0',
-              origin,
-              destination,
-              mode,
-              status: 'available',
-              sourceEngine: 'campus_graph',
-              distanceMeters: 0,
-              estimatedTimeMinutes: 0,
-              pathCoordinates: [origin, { ...parkingArrival.coordinates }],
-              instructions: [
-                {
-                  id: 'inst_arrived_parking_now',
-                  instruction: `Arrived at ${parkingArrival.name}. Walk to ${destLabel}.`,
-                  maneuver: 'arrive',
-                  distanceMeters: 0,
-                  durationSeconds: 0,
-                  coordinates: { ...parkingArrival.coordinates },
-                  pathName: parkingArrival.name,
-                },
-              ],
-              isVerifiedRoute: true,
-              corridorLabel: `At ${parkingArrival.name}`,
-              routeSummary: `Arrived at parking. Walk to ${destLabel}.`,
-              carParkingNotice: carNotice,
-              parkingArrival: {
-                ...parkingArrival,
-                coordinates: { ...parkingArrival.coordinates },
-              },
-              notes: [carNotice, offCampusNotice, entranceNotice, this.getRouteStatusMessage(mode)]
-                .filter(Boolean)
-                .join(' '),
-              isAlreadyAtDestination: false,
-            };
-            return [arrivedParking];
-          }
-
           const arrivedDirect: RoutePlan = {
             id: 'route_opt_0',
             origin,
@@ -3195,7 +3277,7 @@ export class RoutingService implements IRoutingService {
             status: 'available',
             distanceMeters: 0,
             estimatedTimeMinutes: 0,
-            pathCoordinates: [origin, arrivalCheckTarget],
+            pathCoordinates: [origin, destTargetCoord],
             instructions: [
               {
                 id: 'inst_arrived_now',
@@ -3203,7 +3285,7 @@ export class RoutingService implements IRoutingService {
                 maneuver: 'arrive',
                 distanceMeters: 0,
                 durationSeconds: 0,
-                coordinates: arrivalCheckTarget,
+                coordinates: destTargetCoord,
                 pathName: `${destination.shortName || destination.name} Entrance`,
               },
             ],
@@ -3227,7 +3309,7 @@ export class RoutingService implements IRoutingService {
       mode === 'bike'
         ? new Set(
             startSnapCandidates
-              .filter((s) => this.isSharedVehicularRoadEdge(s.edge) && s.distanceMeters <= 45)
+              .filter((s) => this.isSharedVehicularRoadEdge(s.edge) && s.exactDistanceMeters <= 45)
               .map((s) => s.nearestNode.id)
           )
         : new Set<string>();
@@ -3254,7 +3336,28 @@ export class RoutingService implements IRoutingService {
           destTargetCoord ? this.calculateStraightLineMeters(effectiveOrigin, destTargetCoord) : 0;
         const sameNodePenalty =
           directSeparation > 35 && startCand.node.id === destCand.node.id ? 250 : 0;
-        const distPenalty = (startCand.snap?.distanceMeters ?? 60) + (destCand.snap?.distanceMeters ?? 60);
+        const originApproachMeters =
+          mode === 'walking' || mode === 'wheelchair'
+            ? startCand.snap
+              ? Math.min(startCand.snap.distanceMeters, 60)
+              : 60
+            : startCand.snap
+            ? startCand.snap.exactDistanceMeters
+            : this.calculateExactDistanceMeters(effectiveOrigin, startCand.node.coords);
+        const destApproachMeters = fixedParkingTargetId
+          ? 0
+          : destCand.snap
+          ? mode === 'walking' || mode === 'wheelchair'
+            ? destCand.snap.distanceMeters
+            : destCand.snap.exactDistanceMeters
+          : 60;
+        const originCollisionPenalty =
+          mode === 'car' &&
+          startCand.snap &&
+          routeQualityService.checkSegmentBuildingCollision(effectiveOrigin, startCand.snap.snappedPoint).collides
+            ? 120
+            : 0;
+        const distPenalty = originApproachMeters + destApproachMeters + originCollisionPenalty;
         const sharedStartPenalty =
           hasSharedBikeStart && !bikeSharedStartNodeIds.has(startCand.node.id) ? 500 : 0;
         candidatePairs.push({
@@ -3288,7 +3391,7 @@ export class RoutingService implements IRoutingService {
       penalizedEdgeIds: Set<string> | undefined,
       seedExcludedEdgeIds: Set<string> | undefined,
       restrictSharedWhiteRoads: boolean
-    ): { plan: RoutePlan; edges: CampusGraphEdge[] } | null => {
+    ): { plan: RoutePlan; edges: CampusGraphEdge[]; originApproachMeters: number } | null => {
       const candStartNode = startCand.node;
       const candDestNode = destCand.node;
       const targetNodeId = fixedParkingTargetId || candDestNode.id;
@@ -3318,37 +3421,140 @@ export class RoutingService implements IRoutingService {
         if (!pathResult) break;
 
         foundAnyConnectedPath = true;
-        const totalDistance =
-          pathResult.distance + (candSnappedOrigin ? Math.min(candSnappedOrigin.distanceMeters, 60) : 0);
+        const isVehicularMode = mode === 'car' || mode === 'bike';
+        const originApproachMeters = isVehicularMode
+          ? candSnappedOrigin
+            ? candSnappedOrigin.exactDistanceMeters
+            : this.calculateExactDistanceMeters(effectiveOrigin, pathResult.path[0].coords)
+          : candSnappedOrigin
+          ? Math.min(candSnappedOrigin.distanceMeters, 60)
+          : 0;
+        const totalDistance = pathResult.distance + originApproachMeters;
 
-        // Compile exact road path coordinates: concatenate edge.geometry for all path edges
         const compiledCoords: Coordinates[] = [];
+        const pushUniqueCoord = (pt: Coordinates) => {
+          const last = compiledCoords[compiledCoords.length - 1];
+          if (!last || Math.abs(last.lat - pt.lat) > 1e-6 || Math.abs(last.lng - pt.lng) > 1e-6) {
+            compiledCoords.push(pt);
+          }
+        };
 
-        if (candSnappedOrigin && candSnappedOrigin.distanceMeters > 0 && candSnappedOrigin.distanceMeters <= 60) {
+        let originApproachCoordinates: [Coordinates, Coordinates] | undefined;
+        let skipFirstEdgeInLoop = false;
+        const effectiveEdges = [...pathResult.edges];
+
+        if (!isVehicularMode) {
+          // Preserve untouched Walking / Wheelchair origin and edge compilation behavior
+          if (candSnappedOrigin && candSnappedOrigin.distanceMeters > 0 && candSnappedOrigin.distanceMeters <= 60) {
+            const colCheck = routeQualityService.checkSegmentBuildingCollision(
+              effectiveOrigin,
+              candSnappedOrigin.snappedPoint
+            );
+            if (!colCheck.collides) {
+              compiledCoords.push(effectiveOrigin);
+              compiledCoords.push(candSnappedOrigin.snappedPoint);
+            } else {
+              compiledCoords.push(pathResult.path[0].coords);
+            }
+          } else {
+            const distToStart = this.calculateStraightLineMeters(effectiveOrigin, pathResult.path[0].coords);
+            if (distToStart > 0 && distToStart <= 35) {
+              const colCheck = routeQualityService.checkSegmentBuildingCollision(
+                effectiveOrigin,
+                pathResult.path[0].coords
+              );
+              if (!colCheck.collides) {
+                compiledCoords.push(effectiveOrigin);
+              }
+            }
+          }
+        } else if (candSnappedOrigin) {
+          const snapEdge = candSnappedOrigin.edge;
+          const snapGeom =
+            snapEdge.geometry && snapEdge.geometry.length >= 2
+              ? snapEdge.geometry
+              : [this.graph.nodes[snapEdge.from].coords, this.graph.nodes[snapEdge.to].coords];
+          const clampedSegIdx = Math.max(0, Math.min(snapGeom.length - 2, candSnappedOrigin.segmentIndex));
+          const firstEdge = pathResult.edges[0];
+          const snapBaseId = snapEdge.id.replace(/_(fwd|rev(_ped)?)$/, '');
+          const firstBaseId = firstEdge ? firstEdge.id.replace(/_(fwd|rev(_ped)?)$/, '') : '';
+          const sameSegment = Boolean(
+            firstEdge &&
+              (firstBaseId === snapBaseId ||
+                (firstEdge.from === snapEdge.from && firstEdge.to === snapEdge.to) ||
+                (firstEdge.from === snapEdge.to && firstEdge.to === snapEdge.from))
+          );
+
           const colCheck = routeQualityService.checkSegmentBuildingCollision(
             effectiveOrigin,
             candSnappedOrigin.snappedPoint
           );
-          if (!colCheck.collides) {
-            compiledCoords.push(effectiveOrigin);
-            compiledCoords.push(candSnappedOrigin.snappedPoint);
-          } else {
-            compiledCoords.push(pathResult.path[0].coords);
+          if (!colCheck.collides && candSnappedOrigin.exactDistanceMeters >= 1) {
+            originApproachCoordinates = [{ ...effectiveOrigin }, { ...candSnappedOrigin.snappedPoint }];
           }
-        } else {
-          const distToStart = this.calculateStraightLineMeters(effectiveOrigin, pathResult.path[0].coords);
-          if (distToStart > 0 && distToStart <= 35) {
-            const colCheck = routeQualityService.checkSegmentBuildingCollision(
-              effectiveOrigin,
-              pathResult.path[0].coords
-            );
-            if (!colCheck.collides) {
-              compiledCoords.push(effectiveOrigin);
+
+          if (firstEdge && sameSegment) {
+            if (firstEdge.from === snapEdge.from && firstEdge.to === snapEdge.to) {
+              // Forward traversal along snapped edge from projected point to firstEdge.to
+              pushUniqueCoord(candSnappedOrigin.snappedPoint);
+              for (let k = clampedSegIdx + 1; k < snapGeom.length; k++) {
+                pushUniqueCoord(snapGeom[k]);
+              }
+              skipFirstEdgeInLoop = true;
+            } else if (firstEdge.from === snapEdge.to && firstEdge.to === snapEdge.from) {
+              // Reverse traversal along bidirectional snapped edge from projected point to firstEdge.to
+              pushUniqueCoord(candSnappedOrigin.snappedPoint);
+              for (let k = clampedSegIdx; k >= 0; k--) {
+                pushUniqueCoord(snapGeom[k]);
+              }
+              skipFirstEdgeInLoop = true;
+            }
+          } else if (firstEdge) {
+            if (candStartNode.id === snapEdge.to) {
+              // Move forward along snapped edge from projected point to candStartNode (snapEdge.to)
+              pushUniqueCoord(candSnappedOrigin.snappedPoint);
+              for (let k = clampedSegIdx + 1; k < snapGeom.length; k++) {
+                pushUniqueCoord(snapGeom[k]);
+              }
+            } else if (candStartNode.id === snapEdge.from) {
+              // Moving back to snapEdge.from reverses along snapEdge: forbidden on one-way Car/Bike edges
+              if (snapEdge.isOneWay) {
+                return null;
+              }
+              pushUniqueCoord(candSnappedOrigin.snappedPoint);
+              for (let k = clampedSegIdx; k >= 0; k--) {
+                pushUniqueCoord(snapGeom[k]);
+              }
+            }
+          } else {
+            // Same-node arrival along snapped edge: follow snapped edge geometry to targetNodeId
+            pushUniqueCoord(candSnappedOrigin.snappedPoint);
+            if (candStartNode.id === snapEdge.to) {
+              for (let k = clampedSegIdx + 1; k < snapGeom.length; k++) {
+                pushUniqueCoord(snapGeom[k]);
+              }
+              effectiveEdges.push(snapEdge);
+            } else if (candStartNode.id === snapEdge.from && !snapEdge.isOneWay) {
+              for (let k = clampedSegIdx; k >= 0; k--) {
+                pushUniqueCoord(snapGeom[k]);
+              }
+              effectiveEdges.push(snapEdge);
             }
           }
+        } else {
+          const distToStart = this.calculateExactDistanceMeters(effectiveOrigin, pathResult.path[0].coords);
+          const colCheck = routeQualityService.checkSegmentBuildingCollision(
+            effectiveOrigin,
+            pathResult.path[0].coords
+          );
+          if (!colCheck.collides && distToStart >= 1) {
+            originApproachCoordinates = [{ ...effectiveOrigin }, { ...pathResult.path[0].coords }];
+          }
+          pushUniqueCoord(pathResult.path[0].coords);
         }
 
-        for (let i = 0; i < pathResult.edges.length; i++) {
+        const startEdgeIdx = skipFirstEdgeInLoop ? 1 : 0;
+        for (let i = startEdgeIdx; i < pathResult.edges.length; i++) {
           const edge = pathResult.edges[i];
           const edgeGeometry =
             edge.geometry && edge.geometry.length > 0
@@ -3356,11 +3562,7 @@ export class RoutingService implements IRoutingService {
               : [this.graph.nodes[edge.from].coords, this.graph.nodes[edge.to].coords];
 
           for (let j = 0; j < edgeGeometry.length; j++) {
-            const pt = edgeGeometry[j];
-            const last = compiledCoords[compiledCoords.length - 1];
-            if (!last || Math.abs(last.lat - pt.lat) > 1e-6 || Math.abs(last.lng - pt.lng) > 1e-6) {
-              compiledCoords.push(pt);
-            }
+            pushUniqueCoord(edgeGeometry[j]);
           }
         }
 
@@ -3372,24 +3574,36 @@ export class RoutingService implements IRoutingService {
           candSnappedDest.nearestNode.componentId === 1 &&
           targetNodeId === candDestNode.id &&
           candSnappedDest.edge.geometry &&
-          candSnappedDest.edge.geometry.length >= 2 &&
-          !pathResult.edges.some((e) => e.id === candSnappedDest.edge.id)
+          candSnappedDest.edge.geometry.length >= 2
         ) {
-          const segGeom = candSnappedDest.edge.geometry;
-          const destApproachPts: Coordinates[] =
-            candSnappedDest.edge.from === candDestNode.id
-              ? [...segGeom.slice(0, candSnappedDest.segmentIndex + 1), candSnappedDest.snappedPoint]
-              : candSnappedDest.edge.to === candDestNode.id
-              ? [...segGeom.slice(candSnappedDest.segmentIndex + 1).reverse(), candSnappedDest.snappedPoint]
-              : [];
+          const snapDestBaseId = candSnappedDest.edge.id.replace(/_(fwd|rev(_ped)?)$/, '');
+          const usedSameDestEdge = isVehicularMode
+            ? pathResult.edges.some(
+                (e) => e.id.replace(/_(fwd|rev(_ped)?)$/, '') === snapDestBaseId
+              )
+            : pathResult.edges.some((e) => e.id === candSnappedDest.edge.id);
+          const reverseForbidden =
+            isVehicularMode &&
+            candSnappedDest.edge.isOneWay &&
+            candSnappedDest.edge.to === candDestNode.id;
 
-          for (const pt of destApproachPts) {
-            const last = compiledCoords[compiledCoords.length - 1];
-            if (!last || Math.abs(last.lat - pt.lat) > 1e-6 || Math.abs(last.lng - pt.lng) > 1e-6) {
-              if (last) {
-                extraDestRoadMeters += Math.round(this.calculateStraightLineMeters(last, pt));
+          if (!usedSameDestEdge && !reverseForbidden) {
+            const segGeom = candSnappedDest.edge.geometry;
+            const destApproachPts: Coordinates[] =
+              candSnappedDest.edge.from === candDestNode.id
+                ? [...segGeom.slice(0, candSnappedDest.segmentIndex + 1), candSnappedDest.snappedPoint]
+                : candSnappedDest.edge.to === candDestNode.id
+                ? [...segGeom.slice(candSnappedDest.segmentIndex + 1).reverse(), candSnappedDest.snappedPoint]
+                : [];
+
+            for (const pt of destApproachPts) {
+              const last = compiledCoords[compiledCoords.length - 1];
+              if (!last || Math.abs(last.lat - pt.lat) > 1e-6 || Math.abs(last.lng - pt.lng) > 1e-6) {
+                if (last) {
+                  extraDestRoadMeters += Math.round(this.calculateStraightLineMeters(last, pt));
+                }
+                compiledCoords.push(pt);
               }
-              compiledCoords.push(pt);
             }
           }
         }
@@ -3500,7 +3714,7 @@ export class RoutingService implements IRoutingService {
 
         const instructions = this.generateInstructions(
           pathResult.path,
-          pathResult.edges,
+          effectiveEdges,
           destination,
           speedMps,
           compiledCoords,
@@ -3515,7 +3729,7 @@ export class RoutingService implements IRoutingService {
         let pedestrianPathMeters = 0;
         let permittedRoadMeters = 0;
         let arterialRoadMeters = 0;
-        for (const edge of pathResult.edges) {
+        for (const edge of effectiveEdges) {
           if (this.isDedicatedPedestrianEdge(edge)) {
             pedestrianPathMeters += edge.distanceMeters;
           } else {
@@ -3574,9 +3788,10 @@ export class RoutingService implements IRoutingService {
           distanceMeters: effectiveTotalDistance,
           estimatedTimeMinutes: effectiveEstimatedMinutes,
           pathCoordinates: compiledCoords,
+          ...(originApproachCoordinates ? { originApproachCoordinates } : {}),
           instructions,
           isVerifiedRoute: true,
-          edgeIds: pathResult.edges.map((e) => e.id),
+          edgeIds: effectiveEdges.map((e) => e.id),
           pedestrianPathMeters: Math.round(pedestrianPathMeters),
           permittedRoadMeters: Math.round(permittedRoadMeters),
           pedestrianSharePercent,
@@ -3603,7 +3818,7 @@ export class RoutingService implements IRoutingService {
           isFallbackOrigin,
         };
 
-        return { plan, edges: pathResult.edges };
+        return { plan, edges: pathResult.edges, originApproachMeters };
       }
       return null;
     };
@@ -3613,7 +3828,7 @@ export class RoutingService implements IRoutingService {
       destCand: { node: CampusGraphNode; snap: typeof snappedDest },
       penalizedEdgeIds?: Set<string>,
       seedExcludedEdgeIds?: Set<string>
-    ): { plan: RoutePlan; edges: CampusGraphEdge[] } | null => {
+    ): { plan: RoutePlan; edges: CampusGraphEdge[]; originApproachMeters: number } | null => {
       // For Bike, prioritize the shared white-road network strictly before allowing pedestrian-spine fallbacks
       if (mode === 'bike') {
         const sharedOnly = runCandidatePass(
@@ -3637,15 +3852,27 @@ export class RoutingService implements IRoutingService {
     const collected: Array<{
       plan: RoutePlan;
       edges: CampusGraphEdge[];
+      originApproachMeters: number;
       pair: { startCand: { node: CampusGraphNode; snap: typeof snappedOrigin }; destCand: { node: CampusGraphNode; snap: typeof snappedDest } };
     }> = [];
 
     const acceptCandidate = (
-      res: { plan: RoutePlan; edges: CampusGraphEdge[] } | null,
+      res: { plan: RoutePlan; edges: CampusGraphEdge[]; originApproachMeters: number } | null,
       pair: { startCand: { node: CampusGraphNode; snap: typeof snappedOrigin }; destCand: { node: CampusGraphNode; snap: typeof snappedDest } }
     ): boolean => {
       if (!res || res.plan.status !== 'available') return false;
-      if (collected.some((existing) => !this.areRoutesGenuinelyDistinct(existing.plan, res.plan))) {
+      const nonDistinctIdx = collected.findIndex(
+        (existing) => !this.areRoutesGenuinelyDistinct(existing.plan, res.plan)
+      );
+      if (nonDistinctIdx !== -1) {
+        if (mode === 'car' || mode === 'bike') {
+          const existingScore = collected[nonDistinctIdx].plan.distanceMeters + collected[nonDistinctIdx].originApproachMeters;
+          const candidateScore = res.plan.distanceMeters + res.originApproachMeters;
+          if (candidateScore < existingScore - 5) {
+            collected[nonDistinctIdx] = { ...res, pair };
+            return true;
+          }
+        }
         return false;
       }
       collected.push({ ...res, pair });
@@ -3747,7 +3974,11 @@ export class RoutingService implements IRoutingService {
     if (collected.length > 0) {
       collected.sort((a, b) => {
         if (mode !== 'walking') {
-          return a.plan.distanceMeters - b.plan.distanceMeters;
+          return (
+            a.plan.distanceMeters +
+            a.originApproachMeters -
+            (b.plan.distanceMeters + b.originApproachMeters)
+          );
         }
         const scoreA =
           a.plan.distanceMeters *

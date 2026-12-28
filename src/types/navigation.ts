@@ -90,6 +90,7 @@ export interface RoutePlan {
   distanceMeters: number;
   estimatedTimeMinutes: number;
   pathCoordinates: Coordinates[];
+  originApproachCoordinates?: [Coordinates, Coordinates];
   instructions: TurnInstruction[];
   isVerifiedRoute: boolean;
   notes?: string;

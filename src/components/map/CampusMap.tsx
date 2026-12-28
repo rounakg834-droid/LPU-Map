@@ -178,6 +178,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   const lastGpsFixRef = useRef<{ lat: number; lng: number } | null>(null);
   const gpsMovementBearingRef = useRef<number | null>(null);
   const destinationMarkerRef = useRef<Marker | null>(null);
+  const parkingMarkerRef = useRef<Marker | null>(null);
   const roadAccessMarkerRef = useRef<Marker | null>(null);
   const originMarkerRef = useRef<Marker | null>(null);
   const turnHighlightMarkerRef = useRef<Marker | null>(null);
@@ -591,6 +592,34 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           paint: {
             'line-color': '#d97706',
             'line-width': ['interpolate', ['linear'], ['zoom'], 14, 2, 17, 3.5, 19, 5],
+            'line-dasharray': [2, 2],
+            'line-opacity': 0.85,
+          },
+        });
+      }
+
+      if (!map.getSource('origin-route-approach')) {
+        map.addSource('origin-route-approach', {
+          type: 'geojson',
+          data: {
+            type: 'FeatureCollection',
+            features: [],
+          },
+        });
+      }
+
+      if (!map.getLayer('origin-route-approach-line')) {
+        map.addLayer({
+          id: 'origin-route-approach-line',
+          type: 'line',
+          source: 'origin-route-approach',
+          layout: {
+            'line-cap': 'round',
+            'line-join': 'round',
+          },
+          paint: {
+            'line-color': '#64748b',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 2, 17, 3, 19, 4],
             'line-dasharray': [2, 2],
             'line-opacity': 0.85,
           },
@@ -1265,6 +1294,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       destinationMarkerRef.current.remove();
       destinationMarkerRef.current = null;
     }
+    if (parkingMarkerRef.current) {
+      parkingMarkerRef.current.remove();
+      parkingMarkerRef.current = null;
+    }
     if (originMarkerRef.current) {
       originMarkerRef.current.remove();
       originMarkerRef.current = null;
@@ -1281,6 +1314,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     const routeSource = map.getSource('active-route') as maplibregl.GeoJSONSource;
     const altSource = map.getSource('alternative-routes') as maplibregl.GeoJSONSource | undefined;
     const approachSource = map.getSource('active-route-approach') as maplibregl.GeoJSONSource;
+    const originApproachSource = map.getSource('origin-route-approach') as maplibregl.GeoJSONSource | undefined;
     if (!routeSource) return;
 
     const shouldShowRoute = (isNavigating || isPreviewing) && activeRoute && activeRoute.pathCoordinates.length > 0;
@@ -1331,6 +1365,29 @@ export const CampusMap: React.FC<CampusMapProps> = ({
         ],
       });
 
+      if (originApproachSource) {
+        if (activeRoute.originApproachCoordinates && activeRoute.originApproachCoordinates.length === 2) {
+          originApproachSource.setData({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                geometry: {
+                  type: 'LineString',
+                  coordinates: activeRoute.originApproachCoordinates.map((c) => [c.lng, c.lat]),
+                },
+                properties: {},
+              },
+            ],
+          });
+        } else {
+          originApproachSource.setData({
+            type: 'FeatureCollection',
+            features: [],
+          });
+        }
+      }
+
       // Fit map to full candidate route bounds once per preview session (tapping another option does not yank camera)
       if (isPreviewing) {
         const previewKey = `${activeRoute.destination.id}:${activeRoute.mode}:${routeOptions.length}:${
@@ -1349,6 +1406,11 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           for (const r of allRoutesForBounds) {
             for (const c of r.pathCoordinates) {
               bounds.extend([c.lng, c.lat]);
+            }
+            if (r.originApproachCoordinates) {
+              for (const c of r.originApproachCoordinates) {
+                bounds.extend([c.lng, c.lat]);
+              }
             }
           }
           map.fitBounds(bounds, {
@@ -1443,6 +1505,38 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           .addTo(map);
       }
 
+      // Parking Endpoint Pin (placed dynamically at activeRoute.parkingArrival.coordinates)
+      if (activeRoute.parkingArrival?.coordinates) {
+        const pkgEl = document.createElement('div');
+        pkgEl.className = 'pointer-events-none select-none';
+        pkgEl.dataset.testid = 'parking-endpoint-marker';
+        const wrapper = document.createElement('div');
+        wrapper.className = 'relative flex flex-col items-center';
+        const badge = document.createElement('div');
+        badge.className =
+          'px-2 py-0.5 rounded-full bg-amber-600 text-white font-bold text-[10px] shadow-md border border-white flex items-center gap-1 whitespace-nowrap';
+        const pIcon = document.createElement('span');
+        pIcon.className =
+          'w-3.5 h-3.5 rounded bg-white text-amber-700 font-black text-[9px] flex items-center justify-center leading-none';
+        pIcon.textContent = 'P';
+        const pText = document.createElement('span');
+        pText.textContent = activeRoute.parkingArrival.name;
+        badge.appendChild(pIcon);
+        badge.appendChild(pText);
+        const stem = document.createElement('div');
+        stem.className = 'w-0.5 h-2 bg-amber-600';
+        wrapper.appendChild(badge);
+        wrapper.appendChild(stem);
+        pkgEl.appendChild(wrapper);
+
+        parkingMarkerRef.current = new maplibregl.Marker({
+          element: pkgEl,
+          anchor: 'bottom',
+        })
+          .setLngLat([activeRoute.parkingArrival.coordinates.lng, activeRoute.parkingArrival.coordinates.lat])
+          .addTo(map);
+      }
+
       // Destination Pin
       if (destCoords) {
         const destEl = document.createElement('div');
@@ -1494,8 +1588,14 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           features: [],
         });
       }
+      if (originApproachSource) {
+        originApproachSource.setData({
+          type: 'FeatureCollection',
+          features: [],
+        });
+      }
     }
-  }, [activeRoute, routeOptions, selectedRouteIndex, showAlternativeRoutes, isNavigating, isPreviewing, isFollowing, upcomingTurn]);
+  }, [activeRoute, routeOptions, selectedRouteIndex, showAlternativeRoutes, isNavigating, isPreviewing, isFollowing, upcomingTurn, styleVersion]);
 
   // 5. Live Campus Events Markers
   useEffect(() => {

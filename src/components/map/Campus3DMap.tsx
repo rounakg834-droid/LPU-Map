@@ -227,6 +227,8 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
   const userMarkerElementRef = useRef<HTMLDivElement | null>(null);
   const destinationMarkerRef = useRef<Marker | null>(null);
   const destinationMarkerIdRef = useRef<string | null>(null);
+  const parkingMarkerRef = useRef<Marker | null>(null);
+  const parkingMarkerKeyRef = useRef<string | null>(null);
   const turnHighlightMarkerRef = useRef<Marker | null>(null);
   const friendMarkerRef = useRef<Marker | null>(null);
   const eventMarkersRef = useRef<Marker[]>([]);
@@ -672,6 +674,34 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         });
       }
 
+      if (!map.getSource('origin-route-approach-3d')) {
+        map.addSource('origin-route-approach-3d', {
+          type: 'geojson',
+          data: {
+            type: 'FeatureCollection',
+            features: [],
+          },
+        });
+      }
+
+      if (!map.getLayer('origin-route-approach-line-3d')) {
+        map.addLayer({
+          id: 'origin-route-approach-line-3d',
+          type: 'line',
+          source: 'origin-route-approach-3d',
+          layout: {
+            'line-join': 'round',
+            'line-cap': 'round',
+          },
+          paint: {
+            'line-color': '#64748b',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 2, 17, 3, 19, 4],
+            'line-dasharray': [2, 2],
+            'line-opacity': 0.85,
+          },
+        });
+      }
+
       // 5. Robo Park LPU 3D Robot Sculpture Landmark Layer (WebGL 3D custom mesh, zero external 3D libs)
       const roboParkSeed = CUSTOM_CAMPUS_BUILDINGS.find((b) => b.id === 'robo-park');
       if (roboParkSeed?.coordinates && !map.getLayer(ROBO_PARK_3D_LAYER_ID)) {
@@ -925,6 +955,9 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
       destinationMarkerRef.current?.remove();
       destinationMarkerRef.current = null;
       destinationMarkerIdRef.current = null;
+      parkingMarkerRef.current?.remove();
+      parkingMarkerRef.current = null;
+      parkingMarkerKeyRef.current = null;
       userMarkerRef.current?.remove();
       userMarkerRef.current = null;
       userMarkerElementRef.current = null;
@@ -1179,6 +1212,7 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
 
     const source = map.getSource('active-route-3d') as maplibregl.GeoJSONSource | undefined;
     const altSource = map.getSource('alternative-routes-3d') as maplibregl.GeoJSONSource | undefined;
+    const originApproachSource = map.getSource('origin-route-approach-3d') as maplibregl.GeoJSONSource | undefined;
     if (!source) return;
 
     if (!activeRoute || activeRoute.pathCoordinates.length < 2) {
@@ -1193,10 +1227,21 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
           features: [],
         });
       }
+      if (originApproachSource) {
+        originApproachSource.setData({
+          type: 'FeatureCollection',
+          features: [],
+        });
+      }
       if (destinationMarkerRef.current) {
         destinationMarkerRef.current.remove();
         destinationMarkerRef.current = null;
         destinationMarkerIdRef.current = null;
+      }
+      if (parkingMarkerRef.current) {
+        parkingMarkerRef.current.remove();
+        parkingMarkerRef.current = null;
+        parkingMarkerKeyRef.current = null;
       }
       if (turnHighlightMarkerRef.current) {
         turnHighlightMarkerRef.current.remove();
@@ -1279,13 +1324,84 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
       features,
     });
 
+    if (originApproachSource) {
+      if (activeRoute.originApproachCoordinates && activeRoute.originApproachCoordinates.length === 2) {
+        originApproachSource.setData({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: {
+                type: 'LineString',
+                coordinates: activeRoute.originApproachCoordinates.map((c) => [c.lng, c.lat]),
+              },
+              properties: {},
+            },
+          ],
+        });
+      } else {
+        originApproachSource.setData({
+          type: 'FeatureCollection',
+          features: [],
+        });
+      }
+    }
+
+    // Dynamic Parking Endpoint Marker in 3D (ground-anchored at activeRoute.parkingArrival.coordinates)
+    const parkingInfo = activeRoute.parkingArrival;
+    if (parkingInfo?.coordinates) {
+      const pkgKey = `${styleVersion}:${parkingInfo.nodeId}:${parkingInfo.name}:${parkingInfo.coordinates.lat}:${parkingInfo.coordinates.lng}`;
+      if (!parkingMarkerRef.current || parkingMarkerKeyRef.current !== pkgKey) {
+        if (parkingMarkerRef.current) {
+          parkingMarkerRef.current.remove();
+        }
+        const pkgEl = document.createElement('div');
+        pkgEl.className = 'pointer-events-none select-none';
+        pkgEl.dataset.testid = 'parking-endpoint-marker-3d';
+        pkgEl.style.zIndex = '31';
+        const wrapper = document.createElement('div');
+        wrapper.className = 'flex flex-col items-center';
+        const badge = document.createElement('div');
+        badge.className =
+          'px-2.5 py-1 rounded-full bg-amber-600 text-white font-extrabold text-[11px] shadow-2xl flex items-center gap-1.5 border-2 border-white whitespace-nowrap';
+        const pIcon = document.createElement('span');
+        pIcon.className =
+          'w-3.5 h-3.5 rounded bg-white text-amber-700 font-black text-[9px] flex items-center justify-center leading-none';
+        pIcon.textContent = 'P';
+        const pText = document.createElement('span');
+        pText.textContent = parkingInfo.name;
+        badge.appendChild(pIcon);
+        badge.appendChild(pText);
+        const stem = document.createElement('div');
+        stem.className = 'w-1 h-2.5 bg-amber-600 shadow-sm';
+        wrapper.appendChild(badge);
+        wrapper.appendChild(stem);
+        pkgEl.appendChild(wrapper);
+
+        parkingMarkerKeyRef.current = pkgKey;
+        parkingMarkerRef.current = new maplibregl.Marker({
+          element: pkgEl,
+          anchor: 'bottom',
+          offset: [0, 0],
+        })
+          .setLngLat([parkingInfo.coordinates.lng, parkingInfo.coordinates.lat])
+          .addTo(map);
+      } else {
+        parkingMarkerRef.current.setLngLat([parkingInfo.coordinates.lng, parkingInfo.coordinates.lat]);
+      }
+    } else if (parkingMarkerRef.current) {
+      parkingMarkerRef.current.remove();
+      parkingMarkerRef.current = null;
+      parkingMarkerKeyRef.current = null;
+    }
+
     // Destination Entrance Pin in 3D (placed at route endpoint for Robo Park so robot sculpture remains unobstructed)
     const isRoboDest = activeRoute.destination.id === 'robo-park';
     const routeEndpoint = activeRoute.pathCoordinates[activeRoute.pathCoordinates.length - 1];
     const destEntrance = isRoboDest && routeEndpoint
       ? routeEndpoint
       : activeRoute.destination.entranceCoordinates || activeRoute.destination.coordinates;
-    const destId = activeRoute.destination.id;
+    const destId = `${activeRoute.destination.id}:${activeRoute.mode}:${Boolean(activeRoute.parkingArrival)}`;
 
     if (destEntrance) {
       if (!destinationMarkerRef.current || destinationMarkerIdRef.current !== destId) {
@@ -1357,6 +1473,11 @@ export const Campus3DMap: React.FC<Campus3DMapProps> = ({
         for (const r of allRoutesForBounds) {
           for (const coord of r.pathCoordinates) {
             bounds.extend([coord.lng, coord.lat]);
+          }
+          if (r.originApproachCoordinates) {
+            for (const coord of r.originApproachCoordinates) {
+              bounds.extend([coord.lng, coord.lat]);
+            }
           }
         }
 
