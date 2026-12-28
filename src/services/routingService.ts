@@ -1159,7 +1159,8 @@ export class RoutingService implements IRoutingService {
     mode: NavigationMode,
     penalizedEdgeIds?: Set<string>,
     excludedEdgeIds?: Set<string>,
-    ignoreClosures = false
+    ignoreClosures = false,
+    restrictToSharedVehicularRoads = false
   ): { path: CampusGraphNode[]; edges: CampusGraphEdge[]; distance: number; closuresAvoided?: string[] } | null {
     const nodes = this.graph.nodes;
     if (!nodes[startNodeId] || !nodes[endNodeId]) return null;
@@ -1235,6 +1236,7 @@ export class RoutingService implements IRoutingService {
 
         // Mode constraint checks
         if (!this.isEdgePermittedForMode(edge, mode)) continue;
+        if (restrictToSharedVehicularRoads && !this.isSharedVehicularRoadEdge(edge)) continue;
 
         // Road closure check
         if (!ignoreClosures && activeClosures.length > 0) {
@@ -3280,17 +3282,27 @@ export class RoutingService implements IRoutingService {
     let lastCollisionName: string | null = null;
     let foundAnyConnectedPath = false;
 
-    const compileCandidate = (
+    const runCandidatePass = (
       startCand: { node: CampusGraphNode; snap: typeof snappedOrigin },
       destCand: { node: CampusGraphNode; snap: typeof snappedDest },
-      penalizedEdgeIds?: Set<string>,
-      seedExcludedEdgeIds?: Set<string>
+      penalizedEdgeIds: Set<string> | undefined,
+      seedExcludedEdgeIds: Set<string> | undefined,
+      restrictSharedWhiteRoads: boolean
     ): { plan: RoutePlan; edges: CampusGraphEdge[] } | null => {
       const candStartNode = startCand.node;
       const candDestNode = destCand.node;
       const targetNodeId = fixedParkingTargetId || candDestNode.id;
       const candSnappedOrigin = startCand.snap;
       const candSnappedDest = fixedParkingTargetId ? null : destCand.snap;
+
+      if (restrictSharedWhiteRoads) {
+        if (candSnappedOrigin && !this.isSharedVehicularRoadEdge(candSnappedOrigin.edge)) {
+          return null;
+        }
+        if (candSnappedDest && !this.isSharedVehicularRoadEdge(candSnappedDest.edge)) {
+          return null;
+        }
+      }
 
       const excludedEdgeIds = new Set<string>(seedExcludedEdgeIds ? Array.from(seedExcludedEdgeIds) : []);
       for (let collisionPass = 0; collisionPass < 3; collisionPass++) {
@@ -3299,7 +3311,9 @@ export class RoutingService implements IRoutingService {
           targetNodeId,
           mode,
           penalizedEdgeIds,
-          excludedEdgeIds.size > 0 ? excludedEdgeIds : undefined
+          excludedEdgeIds.size > 0 ? excludedEdgeIds : undefined,
+          false,
+          restrictSharedWhiteRoads
         );
         if (!pathResult) break;
 
@@ -3592,6 +3606,32 @@ export class RoutingService implements IRoutingService {
         return { plan, edges: pathResult.edges };
       }
       return null;
+    };
+
+    const compileCandidate = (
+      startCand: { node: CampusGraphNode; snap: typeof snappedOrigin },
+      destCand: { node: CampusGraphNode; snap: typeof snappedDest },
+      penalizedEdgeIds?: Set<string>,
+      seedExcludedEdgeIds?: Set<string>
+    ): { plan: RoutePlan; edges: CampusGraphEdge[] } | null => {
+      // For Bike, prioritize the shared white-road network strictly before allowing pedestrian-spine fallbacks
+      if (mode === 'bike') {
+        const sharedOnly = runCandidatePass(
+          startCand,
+          destCand,
+          penalizedEdgeIds,
+          seedExcludedEdgeIds,
+          true
+        );
+        if (sharedOnly) return sharedOnly;
+      }
+      return runCandidatePass(
+        startCand,
+        destCand,
+        penalizedEdgeIds,
+        seedExcludedEdgeIds,
+        false
+      );
     };
 
     const collected: Array<{

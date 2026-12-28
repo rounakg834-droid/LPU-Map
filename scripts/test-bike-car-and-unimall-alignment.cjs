@@ -135,6 +135,64 @@ async function run() {
   }
   assert.equal(valhallaCalls, 0, 'Intra-campus Bike & Car must not invoke Valhalla');
 
+  // Verify Bike stays strictly on shared white roads (never cuts onto private Way 1192260423 or pedestrian spines)
+  // whenever a shared Car+Bike white-road route connects the destination (e.g. unimall)
+  const bikeUniCheck = await router.calculateRouteOptions(sportsRoundabout, loc('unimall'), 'bike', 'valhalla');
+  assert.equal(bikeUniCheck.primaryRoute.status, 'available', 'Bike route to unimall must succeed');
+  const uniNonSharedEdges = (bikeUniCheck.primaryRoute.edgeIds || []).filter((eid) => {
+    const edge = router.graph.edges.find((e) => e.id === eid);
+    return edge && !router.isSharedVehicularRoadEdge(edge);
+  });
+  assert.deepEqual(
+    uniNonSharedEdges,
+    [],
+    `Bike to unimall must stay on shared white roads instead of shortcuts (found: ${uniNonSharedEdges.join(', ')})`
+  );
+
+  // For west-campus POIs (gh-1, gh-3, gh-4, block-55-56), Way 1192260423 (internal_vehicle, walking+bike)
+  // is the only vehicular bridge across the car gap: Bike falls back cleanly using white roads without pedestrian spines,
+  // while Car remains barred from private Way 1192260423 and redirects to Gate 1 Parking.
+  for (const westDestId of ['gh-1', 'gh-3', 'gh-4', 'block-55-56']) {
+    const bikeWest = await router.calculateRouteOptions(sportsRoundabout, loc(westDestId), 'bike', 'valhalla');
+    assert.equal(bikeWest.primaryRoute.status, 'available', `Bike route to ${westDestId} must succeed`);
+    const pedSpineEdges = (bikeWest.primaryRoute.edgeIds || []).filter((eid) => {
+      const edge = router.graph.edges.find((e) => e.id === eid);
+      return edge && router.isDedicatedPedestrianEdge(edge);
+    });
+    assert.deepEqual(pedSpineEdges, [], `Bike to ${westDestId} must stay on white roads without pedestrian-spine shortcuts`);
+  }
+
+  // Verify full Bike route avoids shorter pedestrian-spine shortcut between two shared white-road junctions
+  const shortcutRouter = new RoutingService();
+  const uniNode = shortcutRouter.findCandidateSnapPoints(loc('unimall').coordinates, 'bike', 120, 1)[0].nearestNode.id;
+  const g1Node = shortcutRouter.findCandidateSnapPoints(sportsRoundabout, 'bike', 280, 1)[0].nearestNode.id;
+  shortcutRouter.graph.edges.push({
+    id: 'test_ped_shortcut_fwd',
+    from: g1Node,
+    to: uniNode,
+    distanceMeters: 25,
+    allowedModes: ['walking', 'bike'],
+    pathName: 'Pedestrian Spine Shortcut',
+    isWheelchairAccessible: true,
+    surface: 'paver_blocks',
+    isOneWay: false,
+    geometry: [shortcutRouter.graph.nodes[g1Node].coords, shortcutRouter.graph.nodes[uniNode].coords],
+    category: 'pedestrian_walkway',
+    highwayType: 'pedestrian',
+    componentId: 1,
+    isVerified: true,
+  });
+  shortcutRouter.edgeMap.set(g1Node, [
+    ...(shortcutRouter.edgeMap.get(g1Node) || []),
+    shortcutRouter.graph.edges[shortcutRouter.graph.edges.length - 1],
+  ]);
+  const bikeLoopOverShortcut = await shortcutRouter.calculateRouteOptions(sportsRoundabout, loc('unimall'), 'bike', 'valhalla');
+  assert.equal(bikeLoopOverShortcut.primaryRoute.status, 'available');
+  assert.ok(
+    !(bikeLoopOverShortcut.primaryRoute.edgeIds || []).includes('test_ped_shortcut_fwd'),
+    'Bike must follow the shared white-road network rather than taking a shorter pedestrian-spine shortcut'
+  );
+
   // 3. Bike retains access to legitimate bike-only pedestrian spines where Car has no access
   const block34Bike = await router.calculateRouteOptions(sportsRoundabout, loc('block-34'), 'bike', 'valhalla');
   assert.equal(block34Bike.primaryRoute.status, 'available');
