@@ -4125,4 +4125,24 @@ export class RoutingService implements IRoutingService {
   }
 }
 
+export const NO_CAR_ROUTE_TITLE = 'No Car Route Available';
+export const NO_CAR_ROUTE_MESSAGE =
+  'A car-accessible route is not available for this destination. Please switch to Bike mode.';
+
+export function isConfirmedNoCarRoute(
+  routePlan: RoutePlan | null | undefined,
+  selectedMode: NavigationMode
+): boolean {
+  if (selectedMode !== 'car' || !routePlan || routePlan.mode !== 'car') {
+    return false;
+  }
+  if (routePlan.status !== 'unavailable' || routePlan.requiresGpsPermission) {
+    return false;
+  }
+  return (
+    routePlan.errorCode === 'NO_VEHICLE_ACCESS' ||
+    routePlan.errorCode === 'GRAPH_DISCONNECTED'
+  );
+}
+
 export const routingService = new RoutingService();

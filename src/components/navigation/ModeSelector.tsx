@@ -12,9 +12,14 @@ import {
   Loader2,
 } from 'lucide-react';
 import { NavigationMode, RoutePlan } from '../../types/navigation';
-import { NAVIGATION_MODES } from '../../services/routingService';
+import {
+  NAVIGATION_MODES,
+  routingService,
+  isConfirmedNoCarRoute,
+  NO_CAR_ROUTE_TITLE,
+  NO_CAR_ROUTE_MESSAGE,
+} from '../../services/routingService';
 import { CampusLocation, Coordinates } from '../../types/location';
-import { routingService } from '../../services/routingService';
 
 interface ModeSelectorProps {
   currentMode: NavigationMode;
@@ -50,8 +55,21 @@ export const ModeSelector: React.FC<ModeSelectorProps> = ({
           setIsLoading(false);
         }
       })
-      .catch(() => {
+      .catch((err: any) => {
         if (!isCancelled) {
+          setRoutePlan({
+            origin: userCoords,
+            destination,
+            mode: currentMode,
+            status: 'error',
+            errorCode: 'ROUTING_ERROR',
+            distanceMeters: 0,
+            estimatedTimeMinutes: 0,
+            pathCoordinates: [],
+            instructions: [],
+            isVerifiedRoute: false,
+            unreachableReason: err?.message || 'Unable to calculate route right now. Please try again.',
+          });
           setIsLoading(false);
         }
       });
@@ -163,6 +181,28 @@ export const ModeSelector: React.FC<ModeSelectorProps> = ({
                 <span>Start Live GPS Navigation</span>
               </button>
             )}
+          </div>
+        ) : isConfirmedNoCarRoute(routePlan, currentMode) ? (
+          <div
+            data-testid="no-car-route-fallback"
+            className="p-3 border rounded-xl space-y-2 bg-amber-50/90 border-amber-200/80 text-amber-900"
+          >
+            <div className="flex items-center gap-1.5 font-bold text-xs">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 text-amber-600" />
+              <span>{NO_CAR_ROUTE_TITLE}</span>
+            </div>
+            <p className="text-[11px] leading-relaxed text-amber-800">
+              {NO_CAR_ROUTE_MESSAGE}
+            </p>
+            <button
+              type="button"
+              data-testid="switch-to-bike-btn"
+              onClick={() => onSelectMode('bike')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition active:scale-95"
+            >
+              <Bike className="w-3.5 h-3.5" />
+              <span>Switch to Bike</span>
+            </button>
           </div>
         ) : routePlan?.status === 'unavailable' || routePlan?.status === 'error' ? (
           <div className={`p-3 border rounded-xl space-y-1.5 ${

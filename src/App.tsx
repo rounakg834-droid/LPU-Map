@@ -556,6 +556,29 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         if (reqId !== previewRequestSeqRef.current || controller.signal.aborted) {
           return;
         }
+        setActiveRoute((prev) => {
+          const hasSameValidRoute =
+            prev?.status === 'available' &&
+            prev.destination.id === dest.id &&
+            prev.mode === mode &&
+            prev.pathCoordinates.length >= 2;
+          if (hasSameValidRoute) return prev;
+          setRouteOptions([]);
+          setSelectedRouteIndex(0);
+          return {
+            origin,
+            destination: dest,
+            mode,
+            status: 'error',
+            errorCode: 'ROUTING_ERROR',
+            distanceMeters: 0,
+            estimatedTimeMinutes: 0,
+            pathCoordinates: [],
+            instructions: [],
+            isVerifiedRoute: false,
+            unreachableReason: err?.message || 'Failed to calculate directions preview',
+          };
+        });
         showToast(err?.message || 'Failed to calculate directions preview', 'error');
       } finally {
         if (reqId === previewRequestSeqRef.current) {

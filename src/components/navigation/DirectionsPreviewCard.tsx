@@ -15,7 +15,12 @@ import {
 } from 'lucide-react';
 import { CampusLocation } from '../../types/location';
 import { NavigationMode, RoutePlan, TurnInstruction } from '../../types/navigation';
-import { NAVIGATION_MODES } from '../../services/routingService';
+import {
+  NAVIGATION_MODES,
+  isConfirmedNoCarRoute,
+  NO_CAR_ROUTE_TITLE,
+  NO_CAR_ROUTE_MESSAGE,
+} from '../../services/routingService';
 
 export type PreviewSheetState = 'collapsed' | 'half' | 'expanded';
 
@@ -672,6 +677,32 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
                 <Navigation className="w-4 h-4 fill-current" />
                 <span>Start Navigation</span>
               </button>
+            </div>
+          </div>
+        ) : isConfirmedNoCarRoute(routePlan, selectedMode) ? (
+          <div className="px-4 pb-1 flex-shrink-0">
+            <div
+              data-testid="no-car-route-fallback"
+              className="p-3 border rounded-xl space-y-2 bg-amber-50/90 dark:bg-amber-950/40 border-amber-200/80 dark:border-amber-800 text-amber-900 dark:text-amber-200"
+            >
+              <div className="flex items-center gap-1.5 font-bold text-xs">
+                <AlertCircle className="w-4 h-4 flex-shrink-0 text-amber-600" />
+                <span>{NO_CAR_ROUTE_TITLE}</span>
+              </div>
+              <p className="text-xs leading-snug text-amber-800 dark:text-amber-300">
+                {NO_CAR_ROUTE_MESSAGE}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="switch-to-bike-btn"
+                  onClick={() => onSelectMode('bike')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white text-xs font-semibold transition active:scale-95"
+                >
+                  <Bike className="w-3.5 h-3.5" />
+                  <span>Switch to Bike</span>
+                </button>
+              </div>
             </div>
           </div>
         ) : (
