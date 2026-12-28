@@ -595,6 +595,14 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
   // Start live GPS navigation along calculated route (State B: Active Navigation)
   const handleStartNavigation = useCallback(
     (plan: RoutePlan) => {
+      if (plan.isFallbackOrigin || !position) {
+        startTracking();
+        showToast(
+          'Preview from Main Gate 1. Enable GPS to start live navigation from your current location.',
+          'warning'
+        );
+        return;
+      }
       previewAbortRef.current?.abort();
       rerouteAbortRef.current?.abort();
       offRouteStrikeCountRef.current = 0;
@@ -638,7 +646,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
         'success'
       );
     },
-    [startTracking, requestOrientationPermission, showToast, setIsFollowing, mapMode]
+    [startTracking, position, requestOrientationPermission, showToast, setIsFollowing, mapMode]
   );
 
   // Stop active navigation
@@ -731,18 +739,18 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
     void requestPreviewRoute(userCoords, previewDestination, selectedNavMode, activeRoutingEngine);
   }, [previewDestination, userCoords, selectedNavMode, activeRoutingEngine, startTracking, requestPreviewRoute]);
 
-  // Recalculate after live GPS becomes available for Valhalla routing.
+  // Recalculate after live GPS becomes available for Valhalla or Gate 1 preview fallback.
   useEffect(() => {
     if (
       isPreviewing &&
       previewDestination &&
       activeRoutingEngine === 'valhalla' &&
       userCoords &&
-      activeRoute?.requiresGpsPermission
+      (activeRoute?.requiresGpsPermission || activeRoute?.isFallbackOrigin)
     ) {
       void requestPreviewRoute(userCoords, previewDestination, selectedNavMode, activeRoutingEngine);
     }
-  }, [isPreviewing, previewDestination, activeRoutingEngine, userCoords, activeRoute?.requiresGpsPermission, selectedNavMode, requestPreviewRoute]);
+  }, [isPreviewing, previewDestination, activeRoutingEngine, userCoords, activeRoute?.requiresGpsPermission, activeRoute?.isFallbackOrigin, selectedNavMode, requestPreviewRoute]);
 
   // Close directions preview
   const handleClosePreview = useCallback(() => {
@@ -1545,6 +1553,7 @@ function CampusNavigatorView({ navigate }: { navigate: (path: string) => void })
               ? 'Your Live GPS Location'
               : 'Campus Main Gate (Fallback)'
           }
+          hasLiveGps={Boolean(userCoords)}
           onRetryGps={startTracking}
           onRetryRoute={handleRetryPreviewRoute}
         />

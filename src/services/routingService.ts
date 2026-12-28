@@ -691,6 +691,26 @@ export class RoutingService implements IRoutingService {
     return true;
   }
 
+  private getMatchingClosures<
+    T extends {
+      id?: string;
+      title: string;
+      reason?: string;
+      segmentDescription?: string;
+      edgeId?: string;
+      nodeA?: string;
+      nodeB?: string;
+    }
+  >(edge: CampusGraphEdge, closures: T[]): T[] {
+    const baseEdgeId = edge.id.replace(/_(fwd|rev(_ped)?)$/, '');
+    return closures.filter(
+      (c) =>
+        (c.edgeId && (c.edgeId === edge.id || c.edgeId === baseEdgeId)) ||
+        (c.nodeA === edge.from && c.nodeB === edge.to) ||
+        (c.nodeA === edge.to && c.nodeB === edge.from)
+    );
+  }
+
   /**
    * Returns ordered candidate road/footway snap points within maxSnapRadiusMeters,
    * prioritizing Main Campus Network (componentId === 1) candidates so disconnected stubs
@@ -700,7 +720,8 @@ export class RoutingService implements IRoutingService {
     coords: Coordinates,
     mode: NavigationMode = 'walking',
     maxSnapRadiusMeters = 220,
-    maxCandidates = 6
+    maxCandidates = 6,
+    ignoreClosures = false
   ): Array<{
     snappedPoint: Coordinates;
     nearestNode: CampusGraphNode;
@@ -719,19 +740,15 @@ export class RoutingService implements IRoutingService {
     };
 
     const nodes = this.graph.nodes;
-    const activeClosures = roadClosureService.getActiveClosures?.() || [];
+    const activeClosures = ignoreClosures ? [] : (roadClosureService.getActiveClosures?.() || []);
     const bestByNodeId = new Map<string, SnapCandidate>();
 
     for (const edge of this.graph.edges) {
       if (!this.isEdgePermittedForMode(edge, mode)) continue;
 
-      const isClosed = activeClosures.some(
-        (c) =>
-          (c.edgeId && c.edgeId === edge.id) ||
-          (c.nodeA === edge.from && c.nodeB === edge.to) ||
-          (c.nodeA === edge.to && c.nodeB === edge.from)
-      );
-      if (isClosed) continue;
+      if (!ignoreClosures && this.getMatchingClosures(edge, activeClosures).length > 0) {
+        continue;
+      }
 
       const polyline =
         edge.geometry && edge.geometry.length >= 2
@@ -841,13 +858,15 @@ export class RoutingService implements IRoutingService {
     endNodeId: string,
     mode: NavigationMode,
     penalizedEdgeIds?: Set<string>,
-    excludedEdgeIds?: Set<string>
+    excludedEdgeIds?: Set<string>,
+    ignoreClosures = false
   ): { path: CampusGraphNode[]; edges: CampusGraphEdge[]; distance: number; closuresAvoided?: string[] } | null {
     const nodes = this.graph.nodes;
     if (!nodes[startNodeId] || !nodes[endNodeId]) return null;
 
-    const activeClosures = roadClosureService.getActiveClosures?.() || [];
+    const activeClosures = ignoreClosures ? [] : (roadClosureService.getActiveClosures?.() || []);
     const endCoords = nodes[endNodeId].coords;
+    const bypassedClosureTitles = new Set<string>();
 
     type PrevEntry = { nodeId: string; edge: CampusGraphEdge } | null;
     const gScore = new Map<string, number>();
@@ -893,12 +912,12 @@ export class RoutingService implements IRoutingService {
         }
         pathNodes.unshift(nodes[startNodeId]);
 
-        const closuresAvoided = activeClosures.map((c) => c.title);
+        const closuresAvoided = Array.from(bypassedClosureTitles);
         return {
           path: pathNodes,
           edges: pathEdges,
           distance: realDistance > 0 ? realDistance : Math.round(gScore.get(endNodeId) ?? 0),
-          closuresAvoided: activeClosures.length > 0 ? closuresAvoided : undefined,
+          closuresAvoided: closuresAvoided.length > 0 ? closuresAvoided : undefined,
         };
       }
 
@@ -918,13 +937,15 @@ export class RoutingService implements IRoutingService {
         if (!this.isEdgePermittedForMode(edge, mode)) continue;
 
         // Road closure check
-        const isClosed = activeClosures.some(
-          (c) =>
-            (c.edgeId && c.edgeId === edge.id) ||
-            (c.nodeA === edge.from && c.nodeB === edge.to) ||
-            (c.nodeA === edge.to && c.nodeB === edge.from)
-        );
-        if (isClosed) continue;
+        if (!ignoreClosures && activeClosures.length > 0) {
+          const matchingClosures = this.getMatchingClosures(edge, activeClosures);
+          if (matchingClosures.length > 0) {
+            for (const c of matchingClosures) {
+              if (c.title) bypassedClosureTitles.add(c.title);
+            }
+            continue;
+          }
+        }
 
         // Calculate traversal cost prioritizing blue pedestrian paths, collision safety & alternative diversity
         let edgeWeight = mode === 'walking' ? this.getWalkingEdgeWeight(edge) : edge.distanceMeters;
@@ -1437,10 +1458,6 @@ export class RoutingService implements IRoutingService {
         const annotated = this.assignRouteCorridorDescriptions(merged.slice(0, maxOptions), landmarks);
         return { primaryRoute: annotated[0], routes: annotated };
       }
-      if (!origin) {
-        return valhallaResult;
-      }
-
       options?.onPhaseChange?.('fallback');
       const graphRoutes = await this.findCampusGraphRouteAlternatives(
         origin,
@@ -1449,15 +1466,21 @@ export class RoutingService implements IRoutingService {
         maxOptions
       );
       const valhallaPlan = valhallaResult.primaryRoute;
-      const fallbackNote =
-        valhallaPlan.errorCode === 'UNSUPPORTED_MODE'
-          ? 'Valhalla does not support verified wheelchair routing; using the verified campus graph.'
-          : `Valhalla unavailable (${valhallaPlan.errorCode || 'no route'}); using the verified campus graph fallback.`;
+      const fallbackNote = !origin
+        ? 'Preview from Main Gate 1. Enable GPS for navigation from your current location.'
+        : valhallaPlan.errorCode === 'UNSUPPORTED_MODE'
+        ? 'Valhalla does not support verified wheelchair routing; using the verified campus graph.'
+        : `Valhalla unavailable (${valhallaPlan.errorCode || 'no route'}); using the verified campus graph fallback.`;
 
       if (graphRoutes.length > 0 && graphRoutes[0].status === 'available') {
         const annotated = this.assignRouteCorridorDescriptions(graphRoutes, landmarks).map((r) => ({
           ...r,
-          notes: [r.notes, fallbackNote].filter(Boolean).join(' '),
+          previewOriginNotice:
+            r.previewOriginNotice ||
+            (!origin ? 'Preview from Main Gate 1. Enable GPS for navigation from your current location.' : undefined),
+          notes: r.notes?.includes(fallbackNote)
+            ? r.notes
+            : [r.notes, fallbackNote].filter(Boolean).join(' '),
         }));
         return { primaryRoute: annotated[0], routes: annotated };
       }
@@ -1471,8 +1494,8 @@ export class RoutingService implements IRoutingService {
             : campusPlan.errorCode || valhallaPlan.errorCode,
         notes: [
           campusPlan.notes,
-          fallbackNote,
-          campusPlan.status === 'available' ? '' : valhallaPlan.unreachableReason,
+          campusPlan.notes?.includes(fallbackNote) ? '' : fallbackNote,
+          campusPlan.status === 'available' || !origin ? '' : valhallaPlan.unreachableReason,
         ]
           .filter(Boolean)
           .join(' '),
@@ -2735,10 +2758,9 @@ export class RoutingService implements IRoutingService {
     let lastCollisionName: string | null = null;
     let foundAnyConnectedPath = false;
 
-    const closureNotice =
-      activeClosures.length > 0
-        ? `Route adjusted to bypass campus road closure: ${activeClosures.map((c) => c.title).join('; ')}`
-        : undefined;
+    const previewOriginNotice = isFallbackOrigin
+      ? 'Preview from Main Gate 1. Enable GPS for navigation from your current location.'
+      : undefined;
 
     const entranceNotice =
       destination.isEntranceConfirmed === false
@@ -2975,6 +2997,31 @@ export class RoutingService implements IRoutingService {
           )
         );
 
+        let routeClosureNotice: string | undefined;
+        if (activeClosures.length > 0 && pathResult.closuresAvoided && pathResult.closuresAvoided.length > 0) {
+          const unblockedPath = this.findShortestPath(
+            candStartNode.id,
+            targetNodeId,
+            mode,
+            penalizedEdgeIds,
+            excludedEdgeIds.size > 0 ? excludedEdgeIds : undefined,
+            true
+          );
+          if (unblockedPath) {
+            const actuallyIntercepted = new Map<string, string>();
+            for (const uEdge of unblockedPath.edges) {
+              for (const c of this.getMatchingClosures(uEdge, activeClosures)) {
+                actuallyIntercepted.set(c.title, c.title);
+              }
+            }
+            if (actuallyIntercepted.size > 0) {
+              routeClosureNotice = `Route adjusted to bypass campus road closure: ${Array.from(
+                actuallyIntercepted.values()
+              ).join('; ')}`;
+            }
+          }
+        }
+
         const plan: RoutePlan = {
           origin: effectiveOrigin,
           destination,
@@ -2991,12 +3038,17 @@ export class RoutingService implements IRoutingService {
           permittedRoadMeters: Math.round(permittedRoadMeters),
           pedestrianSharePercent,
           safetyScore,
-          notes: [carNotice, offCampusNotice, entranceNotice, this.getRouteStatusMessage(mode)].filter(Boolean).join(' '),
+          previewOriginNotice,
+          offCampusNotice,
+          carParkingNotice: carNotice,
+          notes: [previewOriginNotice, carNotice, offCampusNotice, entranceNotice, this.getRouteStatusMessage(mode)]
+            .filter(Boolean)
+            .join(' '),
           accessibilityNotice:
             mode === 'wheelchair'
               ? 'Route verified step-free on paved campus boulevard with entrance ramp.'
               : undefined,
-          roadClosureNotice: closureNotice,
+          roadClosureNotice: routeClosureNotice,
           isFallbackOrigin,
         };
 
@@ -3152,12 +3204,82 @@ export class RoutingService implements IRoutingService {
       ];
     }
 
-    let failureReason = `Verified route unavailable: No permitted ${mode} pathway connects these two campus points on the verified network.`;
+    // Only report ROAD_CLOSURE if an active closure actually blocked every otherwise-valid path
     if (activeClosures.length > 0) {
-      failureReason = `Verified route unavailable: Pathway closed due to active campus road maintenance: ${activeClosures
-        .map((c) => c.title)
-        .join(', ')}.`;
+      const unblockedBlockingClosures = new Map<string, (typeof activeClosures)[number]>();
+      const unblockedStartSnaps = this.findCandidateSnapPoints(effectiveOrigin, mode, 280, 6, true);
+      const unblockedStartPool = [
+        ...startPool.map((p) => p.node.id),
+        ...unblockedStartSnaps.map((s) => s.nearestNode.id),
+      ].filter((id, idx, arr) => arr.indexOf(id) === idx);
+
+      const unblockedDestSnaps = destTargetCoord
+        ? this.findCandidateSnapPoints(destTargetCoord, mode, destSnapRadius, 6, true)
+        : [];
+      const unblockedDestPool = fixedParkingTargetId
+        ? [fixedParkingTargetId]
+        : [
+            ...effectiveDestCandidates.map((p) => p.node.id),
+            ...unblockedDestSnaps.map((s) => s.nearestNode.id),
+          ].filter((id, idx, arr) => arr.indexOf(id) === idx);
+
+      let foundBlockedPath = false;
+      for (const sId of unblockedStartPool.slice(0, 4)) {
+        if (foundBlockedPath) break;
+        for (const dId of unblockedDestPool.slice(0, 4)) {
+          const testUnblocked = this.findShortestPath(sId, dId, mode, undefined, undefined, true);
+          if (!testUnblocked) continue;
+          const matchingOnPath = testUnblocked.edges.flatMap((e) =>
+            this.getMatchingClosures(e, activeClosures)
+          );
+          if (matchingOnPath.length > 0) {
+            foundBlockedPath = true;
+            for (const c of matchingOnPath) {
+              unblockedBlockingClosures.set(c.id || c.title, c);
+            }
+            break;
+          }
+        }
+      }
+
+      if (foundBlockedPath && unblockedBlockingClosures.size > 0) {
+        const blockingList = Array.from(unblockedBlockingClosures.values());
+        return [
+          {
+            origin: effectiveOrigin,
+            destination,
+            mode,
+            status: 'unavailable',
+            errorCode: 'ROAD_CLOSURE',
+            distanceMeters: 0,
+            estimatedTimeMinutes: 0,
+            pathCoordinates: [],
+            instructions: [],
+            isVerifiedRoute: false,
+            unreachableReason: `Verified route unavailable: Pathway closed due to active campus road maintenance: ${blockingList
+              .map((c) => c.title)
+              .join(', ')}.`,
+            roadClosureNotice: `Campus pathway closed: ${blockingList
+              .map((c) => c.segmentDescription || c.title)
+              .join(', ')}`,
+          },
+        ];
+      }
     }
+
+    const specificErrorCode =
+      mode === 'wheelchair'
+        ? 'NO_WHEELCHAIR_PATHWAY'
+        : mode === 'car'
+        ? 'NO_VEHICLE_ACCESS'
+        : 'NO_PERMITTED_PATHWAY';
+
+    const specificReason =
+      mode === 'wheelchair'
+        ? `Verified step-free wheelchair route unavailable to ${destination.shortName || destination.name}. Paved ground ramp verification along connecting walkways is pending.`
+        : mode === 'car'
+        ? `No connected vehicle road reaches ${destination.shortName || destination.name} in Drive mode.`
+        : `Verified route unavailable: No permitted ${mode} pathway connects these two campus points on the verified network.`;
 
     return [
       {
@@ -3165,17 +3287,17 @@ export class RoutingService implements IRoutingService {
         destination,
         mode,
         status: 'unavailable',
-        errorCode: activeClosures.length > 0 ? 'ROAD_CLOSURE' : 'NO_PERMITTED_PATHWAY',
+        errorCode: specificErrorCode,
         distanceMeters: 0,
         estimatedTimeMinutes: 0,
         pathCoordinates: [],
         instructions: [],
         isVerifiedRoute: false,
-        unreachableReason: failureReason,
-        roadClosureNotice:
-          activeClosures.length > 0
-            ? `Campus pathway closed: ${activeClosures.map((c) => c.segmentDescription).join(', ')}`
+        accessibilityNotice:
+          mode === 'wheelchair'
+            ? 'Step-free route unavailable here until connecting segments pass physical ramp & surface verification.'
             : undefined,
+        unreachableReason: specificReason,
       },
     ];
   }

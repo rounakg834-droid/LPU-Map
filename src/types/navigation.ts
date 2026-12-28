@@ -86,6 +86,9 @@ export interface RoutePlan {
   instructions: TurnInstruction[];
   isVerifiedRoute: boolean;
   notes?: string;
+  previewOriginNotice?: string;
+  offCampusNotice?: string;
+  carParkingNotice?: string;
   accessibilityNotice?: string;
   unreachableReason?: string;
   roadClosureNotice?: string;

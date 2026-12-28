@@ -24,24 +24,10 @@ const CLOSURES_COLLECTION = 'road_closures';
 const CLOSURES_STORAGE_KEY = 'lpu_cached_road_closures';
 const SYNC_CHANNEL_NAME = 'lpu_road_closures_sync';
 
-// Default initial closure for demonstration/campus alert
-const DEFAULT_INITIAL_CLOSURES: RoadClosure[] = [
-  {
-    id: 'closure_unipolis_stage_prep',
-    title: 'Baldev Raj Mittal UniPolis Stage Setup',
-    reason: 'Temporary pavilion and barricading for university youth convention.',
-    edgeId: 'e_polis_concourse',
-    nodeA: 'n_unipolis_concourse',
-    nodeB: 'n_boulevard_2',
-    segmentDescription: 'Unipolis Grand Concourse (East Wing)',
-    startTime: new Date(Date.now() - 3600000).toISOString(), // Started 1h ago
-    endTime: new Date(Date.now() + 86400000 * 2).toISOString(), // Ends in 2 days
-    status: 'active',
-    approvedByAdmin: true,
-    reportedBy: 'Campus Proctorial Office',
-    createdAt: new Date(Date.now() - 3600000).toISOString()
-  }
-];
+// No synthetic demo road closures are seeded by default in production;
+// closures reflect only real administrator-approved or user-reported incidents.
+const DEFAULT_INITIAL_CLOSURES: RoadClosure[] = [];
+const LEGACY_DEMO_CLOSURE_ID = 'closure_unipolis_stage_prep';
 
 class RoadClosureService {
   private syncChannel: BroadcastChannel | null = null;
@@ -62,11 +48,19 @@ class RoadClosureService {
     try {
       const raw = localStorage.getItem(CLOSURES_STORAGE_KEY);
       if (raw) {
-        this.memoryClosures = JSON.parse(raw);
-      } else {
-        this.memoryClosures = [...DEFAULT_INITIAL_CLOSURES];
-        localStorage.setItem(CLOSURES_STORAGE_KEY, JSON.stringify(this.memoryClosures));
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const cleaned = parsed.filter(
+            (c) => !(c?.id === LEGACY_DEMO_CLOSURE_ID && c?.edgeId === 'e_polis_concourse')
+          );
+          this.memoryClosures = cleaned;
+          if (cleaned.length !== parsed.length) {
+            localStorage.setItem(CLOSURES_STORAGE_KEY, JSON.stringify(cleaned));
+          }
+          return;
+        }
       }
+      this.memoryClosures = [...DEFAULT_INITIAL_CLOSURES];
     } catch {
       this.memoryClosures = [...DEFAULT_INITIAL_CLOSURES];
     }

@@ -34,6 +34,7 @@ interface DirectionsPreviewCardProps {
   onStartNavigation: (plan: RoutePlan) => void;
   onClose: () => void;
   originLabel?: string;
+  hasLiveGps?: boolean;
   onRetryGps?: () => void;
   onRetryRoute?: () => void;
 }
@@ -52,6 +53,7 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
   onSelectMode,
   onStartNavigation,
   onClose,
+  hasLiveGps = true,
   onRetryGps,
   onRetryRoute,
 }) => {
@@ -133,6 +135,37 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
       })
     : '';
 
+  const isFallbackPreviewOnly = Boolean(
+    routePlan?.status === 'available' && (routePlan.isFallbackOrigin || !hasLiveGps)
+  );
+  const previewGateNoticeText = routePlan?.isFallbackOrigin
+    ? routePlan.previewOriginNotice ||
+      'Preview from Main Gate 1. Enable GPS for navigation from your current location.'
+    : undefined;
+  const offCampusNoticeText =
+    !routePlan?.isFallbackOrigin && routePlan?.offCampusNotice
+      ? routePlan.offCampusNotice
+      : undefined;
+  const carParkingNoticeText = routePlan?.carParkingNotice || undefined;
+
+  const compactRouteNotices = Array.from(
+    new Map(
+      [
+        previewGateNoticeText
+          ? { key: 'preview-origin', text: previewGateNoticeText, tone: 'info' as const, showEnableGps: true }
+          : null,
+        offCampusNoticeText
+          ? { key: 'off-campus', text: offCampusNoticeText, tone: 'info' as const, showEnableGps: false }
+          : null,
+        carParkingNoticeText
+          ? { key: 'car-parking', text: carParkingNoticeText, tone: 'warning' as const, showEnableGps: false }
+          : null,
+      ]
+        .filter((item): item is NonNullable<typeof item> => Boolean(item && item.text.trim()))
+        .map((item) => [item.text.trim(), item])
+    ).values()
+  );
+
   // Show Junction Choices only when approaching a fork with multiple valid alternatives
   const relevantJunctions =
     availableOptions.length > 1 && routePlan?.junctionChoices
@@ -192,7 +225,7 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
 
   const sheetMaxHeightClass =
     sheetState === 'collapsed'
-      ? 'max-h-[268px] sm:max-h-[78vh]'
+      ? 'max-h-[296px] sm:max-h-[78vh]'
       : sheetState === 'half'
       ? 'max-h-[58dvh] sm:max-h-[80vh]'
       : 'max-h-[82dvh] sm:max-h-[84vh]';
@@ -351,6 +384,42 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
                 )}
               </div>
             </div>
+
+            {/* Compact Actionable Route Notices (Preview from Main Gate 1 / Off-Campus / Vehicle Parking) */}
+            {compactRouteNotices.length > 0 && (
+              <div className="px-4 pb-1 space-y-1 flex-shrink-0" data-testid="route-context-notices">
+                {compactRouteNotices.map((notice) => (
+                  <div
+                    key={notice.key}
+                    data-testid={`route-notice-${notice.key}`}
+                    className={`px-2.5 py-1.5 rounded-xl border text-[11px] leading-snug flex items-center justify-between gap-2 ${
+                      notice.tone === 'warning'
+                        ? 'bg-amber-50/90 dark:bg-amber-950/35 border-amber-200/80 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                        : 'bg-blue-50/85 dark:bg-blue-950/35 border-blue-200/80 dark:border-blue-800 text-blue-900 dark:text-blue-200'
+                    }`}
+                  >
+                    <span className="flex items-start gap-1.5 min-w-0">
+                      <AlertCircle
+                        className={`w-3.5 h-3.5 flex-shrink-0 mt-0.5 ${
+                          notice.tone === 'warning' ? 'text-amber-600' : 'text-[#1A73E8] dark:text-blue-400'
+                        }`}
+                      />
+                      <span>{notice.text}</span>
+                    </span>
+                    {notice.showEnableGps && onRetryGps && (
+                      <button
+                        type="button"
+                        data-testid="preview-enable-gps-btn"
+                        onClick={onRetryGps}
+                        className="px-2 py-0.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white text-[10px] font-semibold whitespace-nowrap flex-shrink-0 transition active:scale-95"
+                      >
+                        Enable GPS
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Secondary Details: Scrollable in Half/Expanded on Mobile, Always Scrollable on Desktop */}
             <div
@@ -581,10 +650,26 @@ export const DirectionsPreviewCard: React.FC<DirectionsPreviewCardProps> = ({
                 type="button"
                 data-testid="start-navigation-btn"
                 aria-label="START LIVE NAVIGATION"
-                onClick={() => onStartNavigation(routePlan)}
-                className="w-full h-11 px-4 rounded-full sm:rounded-xl bg-[#1A73E8] hover:bg-[#1557B0] active:scale-[0.98] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
+                disabled={isFallbackPreviewOnly}
+                title={
+                  isFallbackPreviewOnly
+                    ? 'Enable live GPS to start navigation from your current location'
+                    : 'Start live turn-by-turn navigation'
+                }
+                onClick={() => {
+                  if (isFallbackPreviewOnly) {
+                    onRetryGps?.();
+                    return;
+                  }
+                  onStartNavigation(routePlan);
+                }}
+                className={`w-full h-11 px-4 rounded-full sm:rounded-xl font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition ${
+                  isFallbackPreviewOnly
+                    ? 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                    : 'bg-[#1A73E8] hover:bg-[#1557B0] active:scale-[0.98] text-white cursor-pointer'
+                }`}
               >
-                <Navigation className="w-4 h-4 fill-white text-white" />
+                <Navigation className="w-4 h-4 fill-current" />
                 <span>Start Navigation</span>
               </button>
             </div>

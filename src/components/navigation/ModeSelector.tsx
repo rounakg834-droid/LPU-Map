@@ -140,14 +140,29 @@ export const ModeSelector: React.FC<ModeSelectorProps> = ({
               </div>
             )}
 
-            {/* Start Navigation Action Button */}
-            <button
-              onClick={() => onStartNavigation(routePlan)}
-              className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md shadow-emerald-500/25 transition"
-            >
-              <Navigation className="w-4 h-4 fill-white" />
-              <span>Start Live GPS Navigation</span>
-            </button>
+            {routePlan.isFallbackOrigin || !userCoords ? (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-medium text-blue-800 bg-blue-50 border border-blue-200/80 rounded-lg px-2.5 py-1.5 leading-snug">
+                  Preview from Main Gate 1. Enable GPS for navigation from your current location.
+                </p>
+                <button
+                  type="button"
+                  onClick={onRequestGps}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#1A73E8] hover:bg-[#1557B0] text-white font-bold text-xs flex items-center justify-center gap-2 transition"
+                >
+                  <Navigation className="w-4 h-4" />
+                  <span>Enable GPS to Navigate</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => onStartNavigation(routePlan)}
+                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md shadow-emerald-500/25 transition"
+              >
+                <Navigation className="w-4 h-4 fill-white" />
+                <span>Start Live GPS Navigation</span>
+              </button>
+            )}
           </div>
         ) : routePlan?.status === 'unavailable' || routePlan?.status === 'error' ? (
           <div className={`p-3 border rounded-xl space-y-1.5 ${
