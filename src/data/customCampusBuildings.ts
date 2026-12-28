@@ -338,7 +338,6 @@ export const CUSTOM_CAMPUS_BUILDINGS: CampusLocation[] = CUSTOM_CAMPUS_BUILDING_
  */
 export const MANUAL_CONFIRMED_LOCATION_IDS = [
   'lpu-main-gate',
-  'central-library',
   'unipolis',
   'baldevraj-mittal-auditorium',
   'uni-health-center',

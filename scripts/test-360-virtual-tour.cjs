@@ -5,7 +5,7 @@ const ts = require('typescript');
 
 const ROOT = path.resolve(__dirname, '..');
 
-function loadTs(relPath) {
+function loadTs(relPath, mocks = {}) {
   const fullPath = path.join(ROOT, relPath);
   const raw = fs.readFileSync(fullPath, 'utf8');
   const compiled = ts.transpileModule(raw, {
@@ -17,7 +17,7 @@ function loadTs(relPath) {
   });
   const mod = { exports: {} };
   const fn = new Function('require', 'module', 'exports', compiled.outputText);
-  fn(() => ({}), mod, mod.exports);
+  fn((id) => (Object.prototype.hasOwnProperty.call(mocks, id) ? mocks[id] : {}), mod, mod.exports);
   return mod.exports;
 }
 
@@ -88,6 +88,20 @@ function run() {
   assert.strictEqual(unipolishAliasPano.embedUrl, unipolisPano.embedUrl);
   assert.strictEqual(getPanoramaAvailabilityStatus('unipolish').available, true);
   assert.strictEqual(getPanoramaAvailabilityStatus('unipolish').status, 'verified');
+
+  // Verify Unipolis restored user-supplied coordinates & preserved entranceCoordinates
+  const { CUSTOM_CAMPUS_BUILDINGS: blds } = loadTs('src/data/customCampusBuildings.ts');
+  const { CAMPUS_LOCATIONS: locs } = loadTs('src/data/locations.ts', {
+    './customCampusBuildings': { CUSTOM_CAMPUS_BUILDINGS: blds },
+  });
+  const unipolisLoc = locs.find((l) => l.id === 'unipolis');
+  assert(unipolisLoc, 'Expected canonical unipolis location record');
+  assert.strictEqual(unipolisLoc.coordinates.lat, 31.255128377911127);
+  assert.strictEqual(unipolisLoc.coordinates.lng, 75.70476591179803);
+  assert.strictEqual(unipolisLoc.entranceCoordinates.lat, 31.255523);
+  assert.strictEqual(unipolisLoc.entranceCoordinates.lng, 75.7037548);
+  const centralLibLoc = locs.find((l) => l.id === 'central-library');
+  assert(centralLibLoc, 'Central Library location record must remain intact');
 
   for (const other of CAMPUS_PANORAMA_REGISTRY) {
     if (other.locationId !== 'unipolis') {

@@ -916,11 +916,6 @@ export const CampusMap: React.FC<CampusMapProps> = ({
       candidatesToDisplay.push(unimall);
     }
 
-    const centralLibrary = locations.find((l) => l.id === 'central-library');
-    if (centralLibrary && centralLibrary.coordinates && (centralLibrary.shortName || centralLibrary.name)?.trim()) {
-      candidatesToDisplay.push(centralLibrary);
-    }
-
     const unipolis = locations.find((l) => l.id === 'unipolis');
     if (unipolis && unipolis.coordinates && (unipolis.shortName || unipolis.name)?.trim()) {
       candidatesToDisplay.push(unipolis);

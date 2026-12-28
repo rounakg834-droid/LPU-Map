@@ -268,7 +268,7 @@ export const CAMPUS_LOCATIONS: CampusLocation[] = [
     name: 'Baldev Raj Mittal Unipolis',
     shortName: 'Unipolis',
     category: 'auditorium_events',
-    coordinates: { lat: 31.25620, lng: 75.70270 },
+    coordinates: { lat: 31.255128377911127, lng: 75.70476591179803 },
     entranceCoordinates: { lat: 31.255523, lng: 75.7037548 },
     verificationStatus: 'verified_osm',
     isVerified: true,
