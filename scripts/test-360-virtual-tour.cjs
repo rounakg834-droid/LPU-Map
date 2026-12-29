@@ -152,6 +152,27 @@ function run() {
     );
   }
 
+  // BH1 generic hostel preview multi-scene integration & coordinate preservation
+  const bh1Loc = locs.find((l) => l.id === 'bh1');
+  assert(bh1Loc, 'BH1 location record must remain present');
+  assert.strictEqual(bh1Loc.coordinates.lat, 31.25132358165692);
+  assert.strictEqual(bh1Loc.coordinates.lng, 75.70045432918712);
+  const bh1Pano = getVerifiedPanoramaForLocation('bh1');
+  assert(bh1Pano !== null, 'Expected bh1 to resolve hostel preview 360 panorama');
+  assert.strictEqual(bh1Pano.scenes.length, 4, 'BH1 should expose 4 selectable hostel preview scenes');
+  assert.strictEqual(bh1Pano.embedUrl, 'https://iviewd.com/lpu2/?startscene=scene_hostel_room_3_sitter');
+  for (const [sceneId, expectedTitlePart] of [
+    ['scene_hostel_room_3_sitter', 'Hostel Room (Generic Hostel Preview)'],
+    ['scene_hostel_room', 'Apartment Room (Generic Hostel Preview)'],
+    ['scene_hostel_shop', 'Hostel Tuck Shop (Generic Hostel Preview)'],
+    ['scene_mess', 'Hostel Mess (Generic Hostel Preview)'],
+  ]) {
+    const resolvedScene = getVerifiedPanoramaForLocation('bh1', undefined, sceneId);
+    assert(resolvedScene, `Expected BH1 scene ${sceneId} to resolve`);
+    assert.strictEqual(resolvedScene.embedUrl, `https://iviewd.com/lpu2/?startscene=${sceneId}`);
+    assert.strictEqual(resolvedScene.sceneLabel, expectedTitlePart);
+  }
+
   // Assert EVERY existing block/location in CAMPUS_LOCATIONS has an explicit registry record
   const verifiedUrlOwners = new Map();
   for (const loc of locs) {
@@ -192,7 +213,9 @@ function run() {
     'baldevraj-mittal-auditorium',
     'campus-block-26',
     'unihospital',
-    'bh1',
+    'bh-1',
+    'bh-2',
+    'bh-3',
     'bh5',
     'bh6',
     'bh11',
@@ -235,10 +258,12 @@ function run() {
 
   for (const entry of CAMPUS_PANORAMA_REGISTRY) {
     for (const scene of entry.scenes) {
-      assert(
-        !scene.mediaUrl.includes('scene_hostel_room'),
-        `Generic Apartment Room scene must not be mapped to ${entry.locationId}`
-      );
+      if (entry.locationId !== 'bh1') {
+        assert(
+          !scene.mediaUrl.includes('scene_hostel_') && !scene.mediaUrl.includes('scene_mess'),
+          `Hostel preview scenes must not be assigned to ${entry.locationId} (only bh1)`
+        );
+      }
       if (entry.locationId !== 'lpu-main-gate') {
         assert.notStrictEqual(
           scene.mediaUrl,
